@@ -1,0 +1,105 @@
+"""Shared cache paths + a streaming weights download with a live progress bar.
+
+This is the plugin's copy of the ONE step that also lives in the model package's post-link: fetch
+the weights into the global content-addressed cache. The duplication is deliberate and bounded --
+both use identical atomic discipline (download to ``<sha>.gguf.partial`` -> verify sha256 -> atomic
+``mv``) and the same sha-named target, so they cannot disagree on what "cached" means. Everything
+downstream (hardlink into env, pointer, GC) stays single-sourced in the post-link/plugin GC.
+
+Why the plugin bothers: a post-link's stdout is captured by conda and flushed only after it exits,
+so it can never show a live progress bar. This runs in conda's own process (a pre-transaction
+action) with live stdout, so it CAN. Stdlib ``urllib`` only -- no new plugin dependency.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+import urllib.request
+
+from conda.base.context import context
+
+
+def cache_dir(root: str | None = None) -> str:
+    """Global content-addressed weights cache. Defaults to the conda root prefix."""
+    return os.path.join(root or context.root_prefix, "conda-model-cache")
+
+
+def cached_path(sha256: str, root: str | None = None) -> str:
+    """Absolute path of the cache entry for ``sha256`` (filename IS the integrity check)."""
+    return os.path.join(cache_dir(root), f"{sha256}.gguf")
+
+
+def _fmt_mb(n: int) -> str:
+    return f"{n / (1024 * 1024):.0f}"
+
+
+def _render_bar(done: int, total: int, width: int = 32) -> None:
+    # Single carriage-returned line so it updates in place; \r keeps it on one row.
+    if total > 0:
+        frac = min(1.0, done / total)
+        filled = int(frac * width)
+        bar = "#" * filled + "-" * (width - filled)
+        sys.stdout.write(
+            f"\rconda-model: [{bar}] {frac * 100:4.0f}%  {_fmt_mb(done)}/{_fmt_mb(total)} MB"
+        )
+    else:  # unknown length -> just show bytes so far
+        sys.stdout.write(f"\rconda-model: {_fmt_mb(done)} MB")
+    sys.stdout.flush()
+
+
+def download_to_cache(url: str, sha256: str, size_bytes: int, root: str | None = None) -> str | None:
+    """Stream ``url`` into the cache with a live bar; verify sha256; atomic move into place.
+
+    Returns the final cache path on success, or ``None`` on any failure (network, sha mismatch) --
+    the caller treats this as best-effort and lets the post-link fallback handle materialization.
+    """
+    dest = cached_path(sha256, root)
+    if os.path.exists(dest):
+        return dest  # already cached -- nothing to do
+    os.makedirs(cache_dir(root), exist_ok=True)
+    tmp = f"{dest}.partial.{os.getpid()}"
+
+    h = hashlib.sha256()
+    done = 0
+    total = size_bytes if size_bytes and size_bytes > 0 else 0
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "conda-model-plugin"})
+        with urllib.request.urlopen(req, timeout=30) as resp, open(tmp, "wb") as out:
+            if not total:
+                try:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                except (TypeError, ValueError):
+                    total = 0
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+                _render_bar(done, total)
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+        got = h.hexdigest()
+        if got != sha256:
+            print(f"conda-model: weights sha256 mismatch (expected {sha256}, got {got}); discarding")
+            _quiet_remove(tmp)
+            return None
+        os.replace(tmp, dest)  # atomic within the cache filesystem
+        return dest
+    except Exception as exc:  # network down, timeout, disk -- best-effort, never abort the transaction
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+        print(f"conda-model: weights prefetch skipped ({type(exc).__name__}); post-link will handle it")
+        _quiet_remove(tmp)
+        return None
+
+
+def _quiet_remove(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
