@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "conda-model-plugin"
+version = "0.1.0"
+description = "POC conda plugin: registers the __gpu_mem virtual package so the solver can gate installs on GPU VRAM"
+requires-python = ">=3.9"
+# Runtime deps for detecting __gpu_mem. These are UNCONDITIONAL (the plugin IS what implements
+# __gpu_mem, so its detection inputs cannot be gated on that feature) but platform-scoped: the Metal
+# wrapper is only meaningful on Apple Silicon. Selector resolves against core platform facts
+# (platform_system/platform_machine <-> __osx/__archspec), not against __gpu_mem.
+# NOTE: pip name is `pyobjc-framework-Metal`; the conda recipe uses lowercase `pyobjc-framework-metal
+#       # [osx and arm64]`.
+dependencies = [
+    "pyobjc-framework-Metal ; platform_system == 'Darwin' and platform_machine == 'arm64'",
+]
+
+[project.entry-points.conda]
+conda-model = "conda_model_plugin"
+
+[tool.setuptools]
+packages = ["conda_model_plugin"]
