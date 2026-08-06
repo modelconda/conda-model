@@ -26,9 +26,23 @@ def cache_dir(root: str | None = None) -> str:
     return os.path.join(root or context.root_prefix, "conda-model-cache")
 
 
-def cached_path(sha256: str, root: str | None = None) -> str:
-    """Absolute path of the cache entry for ``sha256`` (filename IS the integrity check)."""
-    return os.path.join(cache_dir(root), f"{sha256}.gguf")
+def _suffix(filename: str | None) -> str:
+    """Cosmetic LAST-extension kept on the cache entry (content-addressing is by sha; the ext just
+    aids debugging). Must match the post-link's ``.${FN##*.}`` so plugin and sh agree on cache names.
+    ``model.safetensors`` -> ``.safetensors``; ``...q4_k_m.gguf`` -> ``.gguf``; dotless -> empty."""
+    if not filename:
+        return ".gguf"  # back-compat default for legacy single-GGUF callers
+    ext = os.path.splitext(os.path.basename(filename))[1]
+    return ext  # e.g. ".gguf", ".safetensors"; "" when there is no extension
+
+
+def cached_path(sha256: str, root: str | None = None, filename: str | None = None) -> str:
+    """Absolute path of the cache entry for ``sha256`` (filename IS the integrity check).
+
+    ``filename`` only supplies a cosmetic suffix; the sha is the identity. Omitting it keeps the
+    historical ``<sha>.gguf`` name so existing single-GGUF caches still resolve.
+    """
+    return os.path.join(cache_dir(root), f"{sha256}{_suffix(filename)}")
 
 
 def _fmt_mb(n: int) -> str:
@@ -49,13 +63,15 @@ def _render_bar(done: int, total: int, width: int = 32) -> None:
     sys.stdout.flush()
 
 
-def download_to_cache(url: str, sha256: str, size_bytes: int, root: str | None = None) -> str | None:
+def download_to_cache(url: str, sha256: str, size_bytes: int, root: str | None = None,
+                      filename: str | None = None) -> str | None:
     """Stream ``url`` into the cache with a live bar; verify sha256; atomic move into place.
 
     Returns the final cache path on success, or ``None`` on any failure (network, sha mismatch) --
     the caller treats this as best-effort and lets the post-link fallback handle materialization.
+    ``filename`` only supplies the cache entry's cosmetic suffix (identity is the sha).
     """
-    dest = cached_path(sha256, root)
+    dest = cached_path(sha256, root, filename)
     if os.path.exists(dest):
         return dest  # already cached -- nothing to do
     os.makedirs(cache_dir(root), exist_ok=True)

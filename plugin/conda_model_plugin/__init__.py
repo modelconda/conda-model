@@ -82,20 +82,22 @@ class PrefetchWeightsAction(Action):
             pending = announce.pending_downloads(self.link_precs)
         except Exception:
             return  # never let discovery failures abort a transaction
-        for meta in pending:
-            mb = int(meta.get("size_bytes") or 0) // (1024 * 1024)
+        for f in pending:
+            mb = int(f.get("size_bytes") or 0) // (1024 * 1024)
             size_note = f" (~{mb} MB)" if mb else ""
+            fname = f.get("filename") or "weights"
             # Lead with a newline to break off conda's "Executing transaction" spinner (same trick
             # the post-link uses for .messages.txt) so the live bar below owns its own row.
             print(
-                f"\nconda-model: prefetching weights for {meta.get('model_id', '?')}{size_note} "
+                f"\nconda-model: prefetching {f.get('model_id', '?')} — {fname}{size_note} "
                 "into the shared cache — this is the slow step:"
             )
             try:
                 fetch.download_to_cache(
-                    meta["source_url"],
-                    meta["source_sha256"],
-                    int(meta.get("size_bytes") or 0),
+                    f["source_url"],
+                    f["source_sha256"],
+                    int(f.get("size_bytes") or 0),
+                    filename=f.get("filename"),
                 )
             except Exception:
                 # Any unexpected error -> leave it for the post-link fallback. Do not raise.

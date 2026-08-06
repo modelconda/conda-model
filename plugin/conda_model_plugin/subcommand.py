@@ -31,6 +31,19 @@ import sys
 from pathlib import Path
 
 
+def _weights_present(path: str) -> bool:
+    """Weights may be a single file (GGUF) or a directory (multi-file MLX). Present either way."""
+    return bool(path) and (os.path.isfile(path) or os.path.isdir(path))
+
+
+def _weights_status(ptr: dict) -> str:
+    """Human status for the WEIGHTS column. A solve/gate-only engine (onnx, vLLM) fetches no weights
+    on purpose, so 'MISSING' would be a lie -- report 'solve-only' for those; else present/MISSING."""
+    if ptr.get("engine", "") not in _ENGINE_RUNNERS:
+        return "solve-only"
+    return "present" if _weights_present(ptr.get("weights_path", "")) else "MISSING"
+
+
 def configure_parser(parser: argparse.ArgumentParser) -> None:
     """Add the run/list/info sub-verbs. Each takes conda-standard -n/-p env selectors."""
     sub = parser.add_subparsers(dest="cmd", metavar="{run,list,info}")
@@ -90,8 +103,7 @@ def _cmd_list(prefix: str) -> int:
     rows = [("MODEL", "FORMAT", "ENGINE", "WEIGHTS")]
     for mid, ptr in pointers.items():
         fmt = " ".join(x for x in (ptr.get("format"), ptr.get("quant")) if x) or "?"
-        present = "present" if os.path.isfile(ptr.get("weights_path", "")) else "MISSING"
-        rows.append((mid, fmt, ptr.get("engine", "?"), present))
+        rows.append((mid, fmt, ptr.get("engine", "?"), _weights_status(ptr)))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(r)).rstrip())
@@ -103,9 +115,12 @@ def _resolve_model(model: str, pointers: dict[str, dict]) -> dict | None:
     if model in pointers:
         return pointers[model]
     _err(f"conda model: no installed model named '{model}'")
-    # The package is named e.g. qwen2.5-0.5b-gguf but the model id is qwen2.5-0.5b -- a common mixup.
-    if model.endswith("-gguf") and model[: -len("-gguf")] in pointers:
-        _err(f"  did you mean '{model[: -len('-gguf')]}'? ('-gguf' is the package name, not the model)")
+    # The PACKAGE is named e.g. qwen2.5-0.5b-gguf / phi-3-mini-onnx, but the MODEL id drops the engine
+    # suffix (qwen2.5-0.5b / phi-3-mini) -- a common mixup. Suggest the id for any known format suffix.
+    for suffix in ("-gguf", "-onnx", "-mlx"):
+        if model.endswith(suffix) and model[: -len(suffix)] in pointers:
+            _err(f"  did you mean '{model[: -len(suffix)]}'? ('{suffix}' is the package name, not the model)")
+            break
     if pointers:
         _err("  installed models: " + ", ".join(sorted(pointers)))
     else:
@@ -122,7 +137,7 @@ def _cmd_info(prefix: str, model: str) -> int:
         ("format", " ".join(x for x in (ptr.get("format"), ptr.get("quant")) if x)),
         ("engine", ptr.get("engine")),
         ("weights_path", ptr.get("weights_path")),
-        ("weights", "present" if os.path.isfile(ptr.get("weights_path", "")) else "MISSING"),
+        ("weights", _weights_status(ptr)),
         ("source_url", ptr.get("source_url")),
         ("source_revision", ptr.get("source_revision")),
         ("source_sha256", ptr.get("source_sha256")),
@@ -140,39 +155,142 @@ def _cmd_run(prefix: str, model: str, prompt: list[str]) -> int:
     if ptr is None:
         return 1
 
-    weights = ptr.get("weights_path", "")
-    if not os.path.isfile(weights):
-        _err(f"conda model: weights for '{model}' are not present:")
-        _err(f"  {weights}")
-        _err("  (offline install? the pointer is valid but the GGUF was not fetched -- re-run online.)")
+    # Dispatch on engine FIRST. A solve/gate-only engine (onnx, vLLM) has no run path here regardless
+    # of whether weights exist -- so its honest "not wired" message must win over a "weights missing"
+    # complaint (those models intentionally fetch no weights). Only engines we CAN run reach the
+    # weights-present check below.
+    engine = ptr.get("engine", "")
+    handler = _ENGINE_RUNNERS.get(engine)
+    if handler is None:
+        _err(f"conda model: '{model}' uses the '{engine}' engine, which is solve/gate-only in this POC.")
+        _err("  Generation is wired for llama.cpp (GGUF, all platforms) and MLX (Apple Silicon). onnx /")
+        _err("  vLLM install and gate on hardware but ship no run path here (no bundled generate CLI /")
+        _err("  needs a CUDA server); the pointer's engine field means adding one later is localized.")
+        _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
-    engine = ptr.get("engine", "")
-    if engine == "llamacpp-engine":
-        return _run_llamacpp(prefix, weights, prompt)
-    _err(f"conda model: the '{engine}' run path is not wired in this POC (solve-only).")
-    _err("  Only the llama.cpp path generates here; see 08_eval_report.md. The pointer's engine field")
-    _err("  means adding a real vLLM path later is a localized change.")
-    return 1
+    weights = ptr.get("weights_path", "")
+    if not _weights_present(weights):
+        _err(f"conda model: weights for '{model}' are not present:")
+        _err(f"  {weights}")
+        _err("  (offline install? the pointer is valid but the weights were not fetched -- re-run online.)")
+        return 1
+
+    return handler(prefix, weights, prompt)
+
+
+def _strip_llama_cli_banner(out: str, prompt: str) -> str:
+    """Return only the generated text from llama-cli's one-shot stdout.
+
+    llama-cli (conversation/-st mode) prints an interactive-UI preamble (a logo, a build/model header,
+    an "available commands:" list) then echoes the prompt as ``> <prompt>``, THEN the answer, then a
+    ``[ Prompt: .. t/s ]`` timing line and ``Exiting...``. We keep the slice between the prompt-echo
+    and the timing/exit trailer. If we can't find the markers (a future llama.cpp reshuffle), we return
+    the raw output rather than risk swallowing the answer -- degrade to noisy, never to empty.
+    """
+    lines = out.splitlines()
+    start = None
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        # The prompt echo line: "> <prompt>" (prompt may be truncated/wrapped, so match the "> " lead
+        # and, when possible, the prompt text). Take the LAST such line before generation.
+        if s.startswith(">"):
+            start = i
+    if start is None:
+        return out  # markers gone -> don't risk hiding the answer
+    body = []
+    for ln in lines[start + 1:]:
+        s = ln.strip()
+        if s.startswith("[ Prompt:") or s == "Exiting..." or s.startswith("[ EOG"):
+            break
+        body.append(ln)
+    text = "\n".join(body).strip()
+    return (text + "\n") if text else out
 
 
 def _run_llamacpp(prefix: str, weights: str, prompt: list[str]) -> int:
-    """Delegate to the engine's own `llama-run` binary. We do not reimplement inference."""
-    llama_run = os.path.join(prefix, "bin", "llama-run")
-    if not os.path.isfile(llama_run):
-        _err(f"conda model: llama-run not found at {llama_run}")
+    """Delegate to the engine's own llama.cpp binary. We do not reimplement inference.
+
+    llama.cpp renamed/removed binaries across versions: older builds ship ``llama-run`` (weights +
+    prompt as positional args); newer builds (>=~0.0.10000) dropped it in favor of ``llama-cli``
+    (``-m <weights> -p <prompt>``). We prefer ``llama-run`` when present and fall back to ``llama-cli``
+    so a fresh install (which pulls the LATEST llama.cpp) still runs -- the whole point of the demo.
+    """
+    bindir = os.path.join(prefix, "bin")
+    llama_run = os.path.join(bindir, "llama-run")
+    llama_cli = os.path.join(bindir, "llama-cli")
+    joined = " ".join(prompt)
+
+    if os.path.isfile(llama_run):
+        # llama-run: positional `<weights> [prompt]`, already prints only the generated text.
+        argv = [llama_run, weights, *prompt]
+        # With a prompt it one-shots but would then await interactive turns unless stdin is at EOF, so
+        # feed /dev/null for a clean one-shot. With no prompt, inherit stdin for native interactive chat.
+        stdin = subprocess.DEVNULL if prompt else None
+        try:
+            return subprocess.run(argv, stdin=stdin).returncode
+        except OSError as exc:
+            _err(f"conda model: failed to exec llama-run: {exc}")
+            return 1
+
+    if not os.path.isfile(llama_cli):
+        _err(f"conda model: no llama.cpp runner found in {bindir} (looked for llama-run, llama-cli)")
         _err("  the engine (llamacpp-engine -> llama.cpp) is not installed in this environment.")
         return 1
 
-    argv = [llama_run, weights, *prompt]
-    # With a prompt, llama-run one-shots then would await interactive turns unless stdin is at EOF, so
-    # feed it /dev/null for a clean one-shot. With no prompt, inherit stdin for native interactive chat.
+    # llama-cli (newer llama.cpp, which dropped llama-run): flag-based, and -no-cnv alone never exits,
+    # so we need -st (single-turn) -- but that boots conversation mode, which prints an interactive-UI
+    # banner ("available commands: /read /glob ...") and echoes the prompt as "> <prompt>" before the
+    # answer. With no prompt, hand off interactively (inherit streams), same as llama-run.
+    if not prompt:
+        argv = [llama_cli, "-m", weights]
+        try:
+            return subprocess.run(argv).returncode
+        except OSError as exc:
+            _err(f"conda model: failed to exec llama-cli: {exc}")
+            return 1
+
+    argv = [llama_cli, "-m", weights, "-p", joined, "-n", "512", "-no-cnv", "-st",
+            "--no-display-prompt"]
+    try:
+        # Capture stdout so we can strip llama-cli's interactive preamble and print only the generated
+        # text (prompts are short + generation is quick, so buffering costs little). stderr (load logs)
+        # passes through untouched; stdin from /dev/null keeps the single turn from blocking.
+        proc = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+    except OSError as exc:
+        _err(f"conda model: failed to exec llama-cli: {exc}")
+        return 1
+    print(_strip_llama_cli_banner(proc.stdout, joined), end="")
+    return proc.returncode
+
+
+def _run_mlx(prefix: str, weights: str, prompt: list[str]) -> int:
+    """Delegate to Apple MLX's own ``mlx_lm.generate`` CLI (osx-arm64). ``weights`` is the model DIR
+    (safetensors + tokenizer/config), which mlx_lm loads with ``--model <dir>``. No reimplemented
+    inference -- same hand-off shape as llama.cpp, just a different runtime binary + flags."""
+    mlx_gen = os.path.join(prefix, "bin", "mlx_lm.generate")
+    if not os.path.isfile(mlx_gen):
+        _err(f"conda model: mlx_lm.generate not found at {mlx_gen}")
+        _err("  the engine (mlx-engine -> mlx-lm) is not installed in this environment (Apple Silicon only).")
+        return 1
+    # mlx_lm.generate takes --model (a local dir or HF repo) and --prompt. With no prompt, read one
+    # from stdin so `conda model run <mlx-model>` still works interactively.
+    text = " ".join(prompt) if prompt else "-"  # "-" tells mlx_lm to read the prompt from stdin
+    argv = [mlx_gen, "--model", weights, "--prompt", text]
     stdin = subprocess.DEVNULL if prompt else None
     try:
         return subprocess.run(argv, stdin=stdin).returncode
     except OSError as exc:
-        _err(f"conda model: failed to exec llama-run: {exc}")
+        _err(f"conda model: failed to exec mlx_lm.generate: {exc}")
         return 1
+
+
+# Engine -> run handler. onnx/vLLM are intentionally absent (solve/gate-only in this POC); adding one
+# is a localized change: a new handler + this one line. The pointer's `engine` field drives dispatch.
+_ENGINE_RUNNERS = {
+    "llamacpp-engine": _run_llamacpp,
+    "mlx-engine": _run_mlx,
+}
 
 
 def execute(args: argparse.Namespace) -> int:
