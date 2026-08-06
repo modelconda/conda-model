@@ -1,18 +1,24 @@
 """conda-model POC plugin.
 
-Registers THREE conda plugin hooks (plugin-only, NO core patch — see 03_conda_capability_audit.md):
+Registers FOUR conda plugin hooks (plugin-only, NO core patch — see 03_conda_capability_audit.md):
 
   * ``conda_virtual_packages``        -> ``__gpu_mem``   (custom VRAM virtual package; RESOLUTION)
   * ``conda_pre_transaction_actions`` -> weights prefetch (live progress bar; UX/PERF)
   * ``conda_post_commands``           -> cache GC        (reclaim unreferenced weights; HYGIENE)
+  * ``conda_subcommands``             -> ``conda model`` (stateless run/list/info; RUN DX)
 
-Everything else the POC demonstrates — pulling an engine with a model, refusing on incapable
-hardware, hardware-appropriate variant selection — is done by the *stock* libmamba solver over
-ordinary conda packages. There is no ``conda model`` subcommand: an earlier draft had one for
-"auto-resolve the engine," but that turned out to be expressible declaratively via standard
-multi-build packages (ship two builds of a model, each with different constraints; the solver picks
-the satisfiable one). See BACKLOG.md for the one thing a subcommand might still be worth (a stateless
-``run`` helper), which is deferred.
+Resolution, install, and hardware gating — pulling an engine with a model, refusing on incapable
+hardware, hardware-appropriate variant selection — are done by the *stock* libmamba solver over
+ordinary conda packages, needing none of this plugin. There is no install/resolve ``conda model``
+subcommand: an earlier draft had one for "auto-resolve the engine," but that turned out to be
+expressible declaratively via standard multi-build packages (ship two builds of a model, each with
+different constraints; the solver picks the satisfiable one).
+
+The ``conda model`` subcommand that DOES exist is the stateless run/introspect DX verb (subcommand.py)
+that BACKLOG.md / 09_why_conda_model.md left open: ``run`` reads the ``conda-model.json`` handoff
+pointer, resolves a model NAME -> ``weights_path``, dispatches on the pointer's ``engine``, and hands
+off to the engine's own binary (``llama-run``) — no reimplemented inference, no install/resolve path.
+As a base-loaded subcommand it needs no ``conda activate`` (unlike the activation hook it replaced).
 
 The one thing stock conda genuinely cannot do is express GPU memory as a solvable fact. That gap —
 and only that gap — is what the virtual-package hook closes. ``__gpu_mem`` is reported per platform:
@@ -40,7 +46,7 @@ import os
 from conda import plugins
 from conda.core.path_actions import Action
 
-from . import announce, fetch, gc, gpu_mem
+from . import announce, fetch, gc, gpu_mem, subcommand
 
 
 @plugins.hookimpl
@@ -127,4 +133,14 @@ def conda_post_commands():
         name="conda-model-cache-gc",
         action=_gc_action,
         run_for={"remove", "uninstall"},
+    )
+
+
+@plugins.hookimpl
+def conda_subcommands():
+    yield plugins.CondaSubcommand(
+        name="model",
+        summary="Run and inspect installed conda-model models (run/list/info)",
+        action=subcommand.execute,
+        configure_parser=subcommand.configure_parser,
     )
