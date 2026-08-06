@@ -36,23 +36,51 @@ def _metadata_for(prec) -> dict | None:
         return None
 
 
-def pending_downloads(link_precs, root: str | None = None) -> list[dict]:
-    """Fetch-metadata dicts for to-link packages whose weights are absent from the shared cache.
+def _files_of(meta: dict) -> list[dict]:
+    """Normalize a package's fetch metadata to a list of per-file dicts.
 
-    Each dict is the package's ``info/conda-model.json`` verbatim (with ``source_sha256`` etc.).
-    Only entries whose ``<sha>.gguf`` cache file does not yet exist are returned -- i.e. exactly the
-    downloads that would otherwise happen (slowly, invisibly) in the post-link.
+    New multi-file form: ``{"files": [{"filename","source_url","source_sha256","size_bytes"}, ...]}``.
+    Legacy single-file form: top-level ``source_url``/``source_sha256``/``size_bytes``/``filename``.
+    Returns [] if neither shape is present.
+    """
+    if isinstance(meta.get("files"), list):
+        return [f for f in meta["files"] if isinstance(f, dict)]
+    if meta.get("source_url"):
+        return [{
+            "filename": meta.get("filename"),
+            "source_url": meta["source_url"],
+            "source_sha256": meta.get("source_sha256"),
+            "size_bytes": meta.get("size_bytes"),
+        }]
+    return []
+
+
+def pending_downloads(link_precs, root: str | None = None) -> list[dict]:
+    """Per-FILE fetch descriptors for to-link packages whose LFS weights are absent from the cache.
+
+    Each returned dict is ``{model_id, filename, source_url, source_sha256, size_bytes}`` for one
+    content-addressed (LFS, sha-bearing) file not yet in the shared cache -- i.e. exactly the slow
+    downloads. Small non-LFS files (no ``source_sha256``) are NOT prefetched here; the post-link
+    fetches those directly into the model dir (they are tiny and not worth a progress bar or dedup).
     """
     out: list[dict] = []
     for prec in link_precs or ():
         meta = _metadata_for(prec)
         if not meta:
             continue
-        sha = meta.get("source_sha256")
-        url = meta.get("source_url")
-        if not sha or not url:
-            continue
-        if os.path.exists(fetch.cached_path(sha, root)):
-            continue  # already cached -> no download, nothing to announce
-        out.append(meta)
+        mid = meta.get("model_id", "?")
+        for f in _files_of(meta):
+            sha = f.get("source_sha256")
+            url = f.get("source_url")
+            if not sha or not url:
+                continue  # non-LFS / underspecified -> left to the post-link
+            if os.path.exists(fetch.cached_path(sha, root, f.get("filename"))):
+                continue  # already cached -> nothing to announce
+            out.append({
+                "model_id": mid,
+                "filename": f.get("filename"),
+                "source_url": url,
+                "source_sha256": sha,
+                "size_bytes": f.get("size_bytes"),
+            })
     return out
