@@ -19,8 +19,8 @@ python build_channel.py     # build the local ./channel (real .tar.bz2 packages 
 
 ```bash
 conda install -c ./channel -c defaults qwen2.5-0.5b-gguf   # model + engine + real llama.cpp runtime
-conda activate <env>
-llama-run qwen2.5-0.5b "In one sentence, what is conda?"   # run it by NAME
+conda model list                                           # show installed model NAMES
+conda model run qwen2.5-0.5b "In one sentence, what is conda?"   # run it by NAME (no activation)
 ```
 
 **Layer 2 — an app depends on a model** (what a model server structurally cannot package):
@@ -33,13 +33,12 @@ doc-summarizer "long text to summarize ..."             # a real app that ships 
 conda-model does **not** reimplement inference. Its lane ends at the `conda-model.json` pointer conda
 wrote (`weights_path` + `engine`); generation is delegated to llama.cpp's own shipped binary
 `llama-run`. The one gap is that `llama-run` takes a weights *path*, not our model *name* — so the
-engine ships a conda **activation hook** that, in an activated env, defines a `llama-run` shell
-function mapping a bare model name → its weights path (read from the pointer), then hands off to
-`command llama-run`. It is env-scoped and auto-removed on deactivate, the same pattern conda-forge's
-`proj` (PROJ_LIB) and NVIDIA's `cudatoolkit` use — orchestration (our lane), not inference. Any
-path/URI arg passes straight through to the real `llama-run`. `doc-summarizer` is the app layer: it
-reads the same pointer and delegates to `llama-run` by absolute path — an app that declares its model
-in its dependency graph.
+plugin ships a `conda model run` subcommand that reads the pointer, maps a bare model name → its
+weights path, dispatches on the pointer's `engine`, and hands off to the engine's own `llama-run`. It
+loads in `base`, so it needs **no `conda activate`** — orchestration (our lane), not inference.
+`conda model list`/`info` round out the verb. `doc-summarizer` is the app layer: it reads the same
+pointer and delegates to `llama-run` by absolute path (on **stock conda, no plugin**) — an app that
+declares its model in its dependency graph.
 
 ## Use-case matrix
 
@@ -54,7 +53,7 @@ GPU; those rows are marked **override-simulated**.
 | 2b | Same tool, capable host | `install gpu-rag-tool` | CUDA 12.4 + 24 GiB *(override-simulated)* | **SOLVES** | Same command, only hardware facts changed → the gate **opens**, `vllm-engine (cuda0)` is pulled |
 | 3 | Format↔engine invariant | `install some-gptq-model llamacpp-engine` | CUDA/VRAM satisfied | **REFUSED** | With hardware satisfied, *only* the format block can refuse: ggml runs GGUF, not GPTQ |
 | 4 | Variant selection, no verb | `install qwen7b` | CUDA/VRAM off | **SOLVES** (`h_cpu`) | Solver picks the satisfiable build by **elimination** (h_gpu's vllm-engine is unsatisfiable) |
-| 5 | Live inference (end-to-end) | `install` → `llama-run <name>` / `doc-summarizer` | any (CPU) | **GENERATES** | Resolves name→weights via the `conda-model.json` pointer and delegates to the engine's native `llama-run` |
+| 5 | Live inference (end-to-end) | `install` → `conda model run <name>` / `doc-summarizer` | any (CPU) | **GENERATES** | `conda model run` resolves name→weights via the `conda-model.json` pointer and dispatches to the engine's binary |
 | 5b | Weights not fetched (offline) | as #5, but offline install | any | **CLEAN EXIT** | Best-effort fetch: install succeeds + pointer valid, weights absent → guarded message, no crash |
 
 Rows 1–4 are `demo_solver.sh`; rows 5/5b are `demo_inference.sh`.
@@ -84,13 +83,20 @@ generation (5), and the offline missing-weights path (5b).
 
 ## What is / isn't a core-conda capability
 
-Everything above runs on the **stock** solver over ordinary packages. The plugin adds two things,
-both strictly optional — nothing about resolution, install, or inference depends on it:
+Everything above runs on the **stock** solver over ordinary packages. **Resolution, install, and the
+weights handoff need no plugin** — Layer 2's `doc-summarizer` proves it, running on stock conda via an
+absolute-path `llama-run` handoff. The plugin adds three things on top:
 
 1. **`__gpu_mem` virtual package (RESOLUTION).** The single *capability* gap: core conda gates on GPU
    *presence* (`__cuda`) but not *capacity*. The plugin reports GPU-addressable memory as a solvable
    fact (discrete VRAM via NVML; Apple Silicon via Metal `recommendedMaxWorkingSetSize`).
-2. **Weights prefetch with a live progress bar (UX/PERF).** The model package's post-link *can* fetch
+2. **`conda model run/list/info` subcommand (RUN DX).** A `conda_subcommands` hook that reads the
+   `conda-model.json` pointer, resolves a bare model *name* → its weights path, dispatches on the
+   pointer's `engine`, and hands off to the engine's own `llama-run`. It reimplements no inference; it
+   is the name→path *orchestration* `llama-run` itself lacks. Because it loads in `base` it needs no
+   `conda activate` — the run *verb* is the one run-path convenience the plugin provides (install and
+   solve don't use it, and Layer 2 runs without it).
+3. **Weights prefetch with a live progress bar (UX/PERF).** The model package's post-link *can* fetch
    weights, but conda captures its stdout and flushes it only after it exits — so a multi-minute
    download looks like a silent hang. The plugin runs a `conda_pre_transaction_actions` hook (live
    stdout, before link) that streams the weights into the shared cache with a real progress bar.
@@ -103,4 +109,4 @@ both strictly optional — nothing about resolution, install, or inference depen
    error, it stays silent and the post-link fallback takes over; the install always succeeds.
    Disable it (post-link-only) with `CONDA_MODEL_NO_PREFETCH=1`.
 
-See `plugin/conda_model_plugin/` (`gpu_mem.py`, `fetch.py`, `announce.py`, `gc.py`).
+See `plugin/conda_model_plugin/` (`gpu_mem.py`, `subcommand.py`, `fetch.py`, `announce.py`, `gc.py`).
