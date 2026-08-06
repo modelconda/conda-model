@@ -5,7 +5,8 @@ engine selection, which turned out to be expressible declaratively via multi-bui
 BACKLOG.md / 09_why_conda_model.md). This is the one piece those docs explicitly left open: a
 stateless helper for *running* an already-installed model, plus two read-only introspection verbs.
 
-  conda model run  <model> [prompt...]   resolve name -> weights, dispatch on engine, hand off
+  conda model run   <model> [prompt...]  resolve name -> weights, dispatch on engine, hand off
+  conda model serve <model>              serve the model over an OpenAI-compatible HTTP endpoint
   conda model list                        show installed model NAMES (fixes package-vs-model confusion)
   conda model info <model>                pretty-print the conda-model.json pointer
 
@@ -58,6 +59,16 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_run.add_argument("model", help="model name (see `conda model list`)")
     p_run.add_argument("prompt", nargs=argparse.REMAINDER,
                        help="prompt text; omit for an interactive chat session")
+
+    p_serve = sub.add_parser("serve",
+                             help="serve an installed model over an OpenAI-compatible HTTP endpoint")
+    _add_target(p_serve)
+    p_serve.add_argument("model", help="model name (see `conda model list`)")
+    p_serve.add_argument("--host", default="127.0.0.1",
+                         help="address to bind (default: 127.0.0.1; use 0.0.0.0 to expose on the network)")
+    p_serve.add_argument("--port", default="8080", help="port to listen on (default: 8080)")
+    p_serve.add_argument("--api-key", default=None,
+                         help="require this API key (llama.cpp only; MLX's server has no auth flag)")
 
     p_list = sub.add_parser("list", help="list installed models in the target environment")
     _add_target(p_list)
@@ -179,6 +190,80 @@ def _cmd_run(prefix: str, model: str, prompt: list[str]) -> int:
     return handler(prefix, weights, prompt)
 
 
+def _cmd_serve(prefix: str, model: str, host: str, port: str, api_key: str | None) -> int:
+    """Start the resolved engine's OpenAI-compatible HTTP server for `model`, in the foreground.
+
+    Same resolve->dispatch->hand-off shape as `run`, but the target binary is the engine's own
+    server (`llama-server` / `mlx_lm.server`) instead of its one-shot generate CLI. This crosses the
+    former "no inference-server lifecycle" scope line on purpose (see 09_why_conda_model.md): the
+    endpoint is the standard way to wire a local model into an app/SDK, and both engines already ship
+    the server, so it stays a thin hand-off -- we run it in the foreground (Ctrl-C stops it) and
+    manage no daemon or persistent state ourselves."""
+    ptr = _resolve_model(model, _load_pointers(prefix))
+    if ptr is None:
+        return 1
+
+    engine = ptr.get("engine", "")
+    handler = _ENGINE_SERVERS.get(engine)
+    if handler is None:
+        _err(f"conda model: '{model}' uses the '{engine}' engine, which has no serve path in this POC.")
+        _err("  Serving is wired for llama.cpp (GGUF, all platforms) and MLX (Apple Silicon). onnx /")
+        _err("  vLLM install and gate on hardware but ship no server hand-off here.")
+        _err("  (The install succeeded -- see `conda model info " + model + "`.)")
+        return 1
+
+    weights = ptr.get("weights_path", "")
+    if not _weights_present(weights):
+        _err(f"conda model: weights for '{model}' are not present:")
+        _err(f"  {weights}")
+        _err("  (offline install? the pointer is valid but the weights were not fetched -- re-run online.)")
+        return 1
+
+    return handler(prefix, weights, host, port, api_key)
+
+
+def _serve_llamacpp(prefix: str, weights: str, host: str, port: str, api_key: str | None) -> int:
+    """Hand off to llama.cpp's own OpenAI-compatible server (`llama-server`). No reimplemented server."""
+    llama_server = os.path.join(prefix, "bin", "llama-server")
+    if not os.path.isfile(llama_server):
+        _err(f"conda model: llama-server not found at {llama_server}")
+        _err("  the engine (llamacpp-engine -> llama.cpp) is not installed in this environment.")
+        return 1
+    argv = [llama_server, "-m", weights, "--host", host, "--port", port]
+    if api_key:
+        argv += ["--api-key", api_key]
+    _err(f"conda model: serving on http://{host}:{port}/v1 (OpenAI-compatible; Ctrl-C to stop)")
+    try:
+        return subprocess.run(argv).returncode
+    except KeyboardInterrupt:
+        return 0
+    except OSError as exc:
+        _err(f"conda model: failed to exec llama-server: {exc}")
+        return 1
+
+
+def _serve_mlx(prefix: str, weights: str, host: str, port: str, api_key: str | None) -> int:
+    """Hand off to Apple MLX's own OpenAI-compatible server (`mlx_lm.server`, osx-arm64)."""
+    mlx_server = os.path.join(prefix, "bin", "mlx_lm.server")
+    if not os.path.isfile(mlx_server):
+        _err(f"conda model: mlx_lm.server not found at {mlx_server}")
+        _err("  the engine (mlx-engine -> mlx-lm) is not installed in this environment (Apple Silicon only).")
+        return 1
+    if api_key:
+        # mlx_lm.server has no auth flag; refuse rather than silently serve an unauthenticated endpoint.
+        _err("conda model: --api-key is not supported by the MLX server (mlx_lm.server has no auth flag).")
+        return 1
+    argv = [mlx_server, "--model", weights, "--host", host, "--port", port]
+    _err(f"conda model: serving on http://{host}:{port}/v1 (OpenAI-compatible; Ctrl-C to stop)")
+    try:
+        return subprocess.run(argv).returncode
+    except KeyboardInterrupt:
+        return 0
+    except OSError as exc:
+        _err(f"conda model: failed to exec mlx_lm.server: {exc}")
+        return 1
+
+
 def _strip_llama_cli_banner(out: str, prompt: str) -> str:
     """Return only the generated text from llama-cli's one-shot stdout.
 
@@ -265,23 +350,44 @@ def _run_llamacpp(prefix: str, weights: str, prompt: list[str]) -> int:
 
 
 def _run_mlx(prefix: str, weights: str, prompt: list[str]) -> int:
-    """Delegate to Apple MLX's own ``mlx_lm.generate`` CLI (osx-arm64). ``weights`` is the model DIR
-    (safetensors + tokenizer/config), which mlx_lm loads with ``--model <dir>``. No reimplemented
-    inference -- same hand-off shape as llama.cpp, just a different runtime binary + flags."""
-    mlx_gen = os.path.join(prefix, "bin", "mlx_lm.generate")
-    if not os.path.isfile(mlx_gen):
-        _err(f"conda model: mlx_lm.generate not found at {mlx_gen}")
+    """Delegate to Apple MLX's own CLIs (osx-arm64). ``weights`` is the model DIR (safetensors +
+    tokenizer/config), loaded with ``--model <dir>``. No reimplemented inference -- same hand-off
+    shape as llama.cpp, just a different runtime binary + flags.
+
+    Two binaries, one per mode -- mirroring the llama.cpp path's one-shot/interactive split:
+      * with a prompt -> ``mlx_lm.generate`` (one-shot: loads, generates once, exits).
+      * no prompt      -> ``mlx_lm.chat`` (a real interactive REPL).
+    The earlier no-prompt path fed ``mlx_lm.generate --prompt -``, but ``-`` is a literal prompt
+    string to mlx_lm (NOT a stdin sentinel): it loaded the model then blocked forever awaiting an
+    EOF that never comes on a TTY -- the "hangs with no chat interface" bug. mlx_lm has no
+    stdin-prompt convention, so interactive mode needs the dedicated chat REPL.
+    """
+    bindir = os.path.join(prefix, "bin")
+
+    if prompt:
+        mlx_gen = os.path.join(bindir, "mlx_lm.generate")
+        if not os.path.isfile(mlx_gen):
+            _err(f"conda model: mlx_lm.generate not found at {mlx_gen}")
+            _err("  the engine (mlx-engine -> mlx-lm) is not installed in this environment (Apple Silicon only).")
+            return 1
+        argv = [mlx_gen, "--model", weights, "--prompt", " ".join(prompt)]
+        try:
+            return subprocess.run(argv, stdin=subprocess.DEVNULL).returncode
+        except OSError as exc:
+            _err(f"conda model: failed to exec mlx_lm.generate: {exc}")
+            return 1
+
+    mlx_chat = os.path.join(bindir, "mlx_lm.chat")
+    if not os.path.isfile(mlx_chat):
+        _err(f"conda model: mlx_lm.chat not found at {mlx_chat}")
         _err("  the engine (mlx-engine -> mlx-lm) is not installed in this environment (Apple Silicon only).")
         return 1
-    # mlx_lm.generate takes --model (a local dir or HF repo) and --prompt. With no prompt, read one
-    # from stdin so `conda model run <mlx-model>` still works interactively.
-    text = " ".join(prompt) if prompt else "-"  # "-" tells mlx_lm to read the prompt from stdin
-    argv = [mlx_gen, "--model", weights, "--prompt", text]
-    stdin = subprocess.DEVNULL if prompt else None
+    # Inherit stdin/stdout for the interactive REPL, same as the llama.cpp no-prompt hand-off.
+    argv = [mlx_chat, "--model", weights]
     try:
-        return subprocess.run(argv, stdin=stdin).returncode
+        return subprocess.run(argv).returncode
     except OSError as exc:
-        _err(f"conda model: failed to exec mlx_lm.generate: {exc}")
+        _err(f"conda model: failed to exec mlx_lm.chat: {exc}")
         return 1
 
 
@@ -290,6 +396,13 @@ def _run_mlx(prefix: str, weights: str, prompt: list[str]) -> int:
 _ENGINE_RUNNERS = {
     "llamacpp-engine": _run_llamacpp,
     "mlx-engine": _run_mlx,
+}
+
+# Engine -> serve handler (OpenAI-compatible HTTP endpoint). Same shape/absences as _ENGINE_RUNNERS;
+# onnx/vLLM stay absent (solve/gate-only in this POC). The pointer's `engine` field drives dispatch.
+_ENGINE_SERVERS = {
+    "llamacpp-engine": _serve_llamacpp,
+    "mlx-engine": _serve_mlx,
 }
 
 
@@ -304,5 +417,7 @@ def execute(args: argparse.Namespace) -> int:
         return _cmd_info(prefix, args.model)
     if args.cmd == "run":
         return _cmd_run(prefix, args.model, list(args.prompt or []))
+    if args.cmd == "serve":
+        return _cmd_serve(prefix, args.model, args.host, args.port, args.api_key)
     _err(f"conda model: unknown subcommand {args.cmd!r}")
     return 2

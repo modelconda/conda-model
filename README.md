@@ -26,6 +26,8 @@ step). Solve and install (`demo_solver.sh`) work with or without it.
 conda install -c ./channel -c defaults qwen2.5-0.5b-gguf   # model + engine + real llama.cpp runtime
 conda model list                                           # show installed model NAMES
 conda model run qwen2.5-0.5b "In one sentence, what is conda?"   # run it by NAME (no activation)
+conda model run qwen2.5-0.5b                               # no prompt → interactive chat
+conda model serve qwen2.5-0.5b --port 8080                 # OpenAI-compatible endpoint at :8080/v1
 ```
 
 **Layer 2 — an app depends on a model** (what a model server structurally cannot package):
@@ -41,7 +43,10 @@ wrote (`weights_path` + `engine`); generation is delegated to llama.cpp's own sh
 plugin ships a `conda model run` subcommand that reads the pointer, maps a bare model name → its
 weights path, dispatches on the pointer's `engine`, and hands off to the engine's own `llama-run`. It
 loads in `base`, so it needs **no `conda activate`** — orchestration (our lane), not inference.
-`conda model list`/`info` round out the verb. `doc-summarizer` is the app layer: it reads the same
+`conda model serve` is the same hand-off pointed at the engine's own OpenAI-compatible server
+(`llama-server`/`mlx_lm.server`), run in the foreground — a standard endpoint for wiring the model
+into an app, with conda still owning no daemon or runtime state. `conda model list`/`info` round out
+the verb. `doc-summarizer` is the app layer: it reads the same
 pointer and delegates to `llama-run` by absolute path (on **stock conda, no plugin**) — an app that
 declares its model in its dependency graph.
 
