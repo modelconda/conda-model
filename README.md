@@ -9,9 +9,14 @@ the design.
 
 ```bash
 python build_channel.py     # build the local ./channel (real .tar.bz2 packages + repodata)
+conda install -n base -c "file://$PWD/channel" -c defaults conda-model-plugin  # the run verb, via conda (no pip)
 ./demo_solver.sh            # narrated solver walkthrough (dry-run; no weights fetched)
 ./demo_inference.sh         # end-to-end: install -> fetch weights -> generate text (network on 1st run)
 ```
+
+The `conda model` run verb comes from the `conda-model-plugin` package — it lives in the same channel
+as the models and installs with plain `conda install` (this project assumes conda; there is no pip
+step). Solve and install (`demo_solver.sh`) work with or without it.
 
 ### Run it, in two layers
 
