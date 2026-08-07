@@ -38,9 +38,10 @@ def _weights_present(path: str) -> bool:
 
 
 def _weights_status(ptr: dict) -> str:
-    """Human status for the WEIGHTS column. A solve/gate-only engine (onnx, vLLM) fetches no weights
-    on purpose, so 'MISSING' would be a lie -- report 'solve-only' for those; else present/MISSING."""
-    if ptr.get("engine", "") not in _ENGINE_RUNNERS:
+    """Human status for the WEIGHTS column. A solve/gate-only model (onnx -- no run handler for its
+    engine/task) fetches no weights on purpose, so 'MISSING' would be a lie -- report 'solve-only'
+    for those; else present/MISSING. Runnability is decided by the same resolver `run` uses."""
+    if _run_handler_for(ptr) is None:
         return "solve-only"
     return "present" if _weights_present(ptr.get("weights_path", "")) else "MISSING"
 
@@ -54,11 +55,13 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         p.add_argument("-n", "--name", metavar="ENV", help="target environment by name")
         p.add_argument("-p", "--prefix", metavar="PATH", help="target environment by full path")
 
-    p_run = sub.add_parser("run", help="run an installed model (one-shot if given a prompt, else interactive)")
+    p_run = sub.add_parser("run", help="run an installed model (one-shot if given input, else interactive)")
     _add_target(p_run)
     p_run.add_argument("model", help="model name (see `conda model list`)")
     p_run.add_argument("prompt", nargs=argparse.REMAINDER,
-                       help="prompt text; omit for an interactive chat session")
+                       help="model input -- prompt text for text-generation; an audio file for "
+                            "speech-to-text; an image file then an optional prompt for vision. "
+                            "Omit (text models only) for an interactive chat session.")
 
     p_serve = sub.add_parser("serve",
                              help="serve an installed model over an OpenAI-compatible HTTP endpoint")
@@ -111,10 +114,11 @@ def _cmd_list(prefix: str) -> int:
         _err(f"conda model: no models installed in {prefix}")
         _err("  install one, e.g.: conda install -c <channel> qwen2.5-0.5b-gguf")
         return 0
-    rows = [("MODEL", "FORMAT", "ENGINE", "WEIGHTS")]
+    rows = [("MODEL", "FORMAT", "ENGINE", "TASK", "WEIGHTS")]
     for mid, ptr in pointers.items():
         fmt = " ".join(x for x in (ptr.get("format"), ptr.get("quant")) if x) or "?"
-        rows.append((mid, fmt, ptr.get("engine", "?"), _weights_status(ptr)))
+        rows.append((mid, fmt, ptr.get("engine", "?"),
+                     ptr.get("task", "text-generation"), _weights_status(ptr)))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(r)).rstrip())
@@ -147,6 +151,7 @@ def _cmd_info(prefix: str, model: str) -> int:
         ("model_id", ptr.get("model_id", model)),
         ("format", " ".join(x for x in (ptr.get("format"), ptr.get("quant")) if x)),
         ("engine", ptr.get("engine")),
+        ("task", ptr.get("task", "text-generation")),
         ("weights_path", ptr.get("weights_path")),
         ("weights", _weights_status(ptr)),
         ("source_url", ptr.get("source_url")),
@@ -166,17 +171,19 @@ def _cmd_run(prefix: str, model: str, prompt: list[str]) -> int:
     if ptr is None:
         return 1
 
-    # Dispatch on engine FIRST. A solve/gate-only engine (onnx, vLLM) has no run path here regardless
-    # of whether weights exist -- so its honest "not wired" message must win over a "weights missing"
-    # complaint (those models intentionally fetch no weights). Only engines we CAN run reach the
-    # weights-present check below.
+    # Dispatch FIRST (on task, or engine for text-gen). A solve/gate-only model (onnx) has no run path
+    # here regardless of whether weights exist -- so its honest "not wired" message must win over a
+    # "weights missing" complaint (those models intentionally fetch no weights). Only models we CAN run
+    # reach the weights-present check below.
     engine = ptr.get("engine", "")
-    handler = _ENGINE_RUNNERS.get(engine)
+    task = ptr.get("task", "text-generation")
+    handler = _run_handler_for(ptr)
     if handler is None:
-        _err(f"conda model: '{model}' uses the '{engine}' engine, which is solve/gate-only in this POC.")
-        _err("  Generation is wired for llama.cpp (GGUF, all platforms) and MLX (Apple Silicon). onnx /")
-        _err("  vLLM install and gate on hardware but ship no run path here (no bundled generate CLI /")
-        _err("  needs a CUDA server); the pointer's engine field means adding one later is localized.")
+        _err(f"conda model: '{model}' ({task} on '{engine}') is solve/gate-only in this POC.")
+        _err("  Running is wired for: text-generation (llama.cpp GGUF all platforms, MLX on Apple,")
+        _err("  vLLM on a CUDA box), speech-to-text (whisper.cpp), and image-text-to-text (llama.cpp")
+        _err("  vision). onnx installs and gates on hardware but ships no run path here; the pointer's")
+        _err("  engine/task fields mean adding one later is a localized change.")
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
@@ -207,8 +214,8 @@ def _cmd_serve(prefix: str, model: str, host: str, port: str, api_key: str | Non
     handler = _ENGINE_SERVERS.get(engine)
     if handler is None:
         _err(f"conda model: '{model}' uses the '{engine}' engine, which has no serve path in this POC.")
-        _err("  Serving is wired for llama.cpp (GGUF, all platforms) and MLX (Apple Silicon). onnx /")
-        _err("  vLLM install and gate on hardware but ship no server hand-off here.")
+        _err("  Serving is wired for llama.cpp (GGUF, all platforms), MLX (Apple Silicon), and vLLM")
+        _err("  (a CUDA box). onnx installs and gates on hardware but ships no server hand-off here.")
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
@@ -261,6 +268,29 @@ def _serve_mlx(prefix: str, weights: str, host: str, port: str, api_key: str | N
         return 0
     except OSError as exc:
         _err(f"conda model: failed to exec mlx_lm.server: {exc}")
+        return 1
+
+
+def _serve_vllm(prefix: str, weights: str, host: str, port: str, api_key: str | None) -> int:
+    """Hand off to vLLM's own OpenAI-compatible server (`vllm serve`, CUDA box only). No reimplemented
+    server. `weights` is the model DIR. `vllm serve <model> --host --port [--api-key]` is vLLM's
+    canonical serving entry point; --api-key is natively supported (unlike the MLX server)."""
+    vllm = os.path.join(prefix, "bin", "vllm")
+    if not os.path.isfile(vllm):
+        _err(f"conda model: vllm not found at {vllm}")
+        _err("  the engine (vllm-engine -> vllm) is not installed in this environment")
+        _err("  (vLLM's GPU build is available on linux-64 with CUDA; refused on other platforms).")
+        return 1
+    argv = [vllm, "serve", weights, "--host", host, "--port", port]
+    if api_key:
+        argv += ["--api-key", api_key]
+    _err(f"conda model: serving on http://{host}:{port}/v1 (OpenAI-compatible; Ctrl-C to stop)")
+    try:
+        return subprocess.run(argv).returncode
+    except KeyboardInterrupt:
+        return 0
+    except OSError as exc:
+        _err(f"conda model: failed to exec vllm serve: {exc}")
         return 1
 
 
@@ -391,18 +421,173 @@ def _run_mlx(prefix: str, weights: str, prompt: list[str]) -> int:
         return 1
 
 
-# Engine -> run handler. onnx/vLLM are intentionally absent (solve/gate-only in this POC); adding one
-# is a localized change: a new handler + this one line. The pointer's `engine` field drives dispatch.
+def _run_vllm(prefix: str, weights: str, prompt: list[str]) -> int:
+    """Delegate to the engine's own vLLM runtime for one-shot generation (CUDA box only).
+
+    `weights` is the model DIR (multi-file safetensors + tokenizer/config, like MLX). vLLM ships no
+    one-shot `generate` CLI, so we hand off to a tiny inline driver via the env's own python:
+    `python -c "from vllm import LLM, SamplingParams; ..."`. This is still delegation (vLLM does all
+    inference), not reimplemented inference -- the same shape as the llama.cpp/MLX hand-offs, just
+    that vLLM's one-shot entry point is its Python API rather than a shipped binary. For an
+    OpenAI-compatible endpoint use `conda model serve` (-> `vllm serve`), vLLM's canonical mode.
+
+    NOTE: unverifiable on non-CUDA hosts (vLLM is CUDA-only); the argv/driver is asserted by tests,
+    the actual generation runs on a GPU box.
+    """
+    py = os.path.join(prefix, "bin", "python")
+    if not os.path.isfile(py):
+        _err(f"conda model: python not found at {py} (the '{prefix}' env is incomplete).")
+        return 1
+    if not prompt:
+        # vLLM has no interactive REPL of its own; steer the user to serve for a chat endpoint.
+        _err("conda model: the vLLM run path is one-shot only -- give it a prompt, e.g.:")
+        _err("  conda model run <model> \"your prompt\"")
+        _err("  (for an interactive/OpenAI-compatible endpoint use `conda model serve <model>`).")
+        return 2
+    # Inline one-shot driver: load the model DIR, generate once, print only the completion text.
+    driver = (
+        "import sys\n"
+        "from vllm import LLM, SamplingParams\n"
+        "weights, prompt = sys.argv[1], sys.argv[2]\n"
+        "llm = LLM(model=weights)\n"
+        "out = llm.generate([prompt], SamplingParams(max_tokens=512))\n"
+        "print(out[0].outputs[0].text)\n"
+    )
+    argv = [py, "-c", driver, weights, " ".join(prompt)]
+    try:
+        return subprocess.run(argv, stdin=subprocess.DEVNULL).returncode
+    except OSError as exc:
+        _err(f"conda model: failed to exec the vLLM driver: {exc}")
+        return 1
+
+
+def _run_whispercpp(prefix: str, weights: str, args: list[str]) -> int:
+    """ASR (speech->text): hand off to whisper.cpp's own `whisper-cli`. No reimplemented inference.
+
+    Unlike the text engines, the positional arg is NOT a prompt -- it is a path to an AUDIO FILE
+    (wav/mp3/...). `weights` is the single ggml model file. We pass `-nt` (no timestamps) so stdout is
+    plain transcript text, matching the "text out" half of the run contract. whisper.cpp renamed its
+    one-shot binary `main` -> `whisper-cli`; we prefer the new name and fall back to `main`.
+    """
+    bindir = os.path.join(prefix, "bin")
+    whisper = os.path.join(bindir, "whisper-cli")
+    if not os.path.isfile(whisper):
+        legacy = os.path.join(bindir, "main")
+        whisper = legacy if os.path.isfile(legacy) else whisper
+    if not os.path.isfile(whisper):
+        _err(f"conda model: whisper-cli not found in {bindir}")
+        _err("  the engine (whispercpp-engine -> whisper.cpp) is not installed in this environment.")
+        return 1
+
+    if not args:
+        _err("conda model: this is a speech-to-text model -- it needs an audio file, not a prompt.")
+        _err(f"  usage: conda model run <model> <audio-file>   (wav/mp3/flac ...)")
+        return 2
+    audio = args[0]
+    if not os.path.isfile(audio):
+        _err(f"conda model: audio file not found: {audio}")
+        return 1
+
+    argv = [whisper, "-m", weights, "-f", audio, "-nt"]
+    try:
+        return subprocess.run(argv, stdin=subprocess.DEVNULL).returncode
+    except OSError as exc:
+        _err(f"conda model: failed to exec whisper-cli: {exc}")
+        return 1
+
+
+def _find_gguf_pair(weights_dir: str) -> tuple[str | None, str | None]:
+    """In a vision model DIR, split the GGUFs into (model, mmproj). The projector is the file whose
+    name contains 'mmproj'; the model is the other .gguf. Returns (model, mmproj), either may be None."""
+    ggufs = sorted(glob.glob(os.path.join(weights_dir, "*.gguf")))
+    mmproj = next((f for f in ggufs if "mmproj" in os.path.basename(f).lower()), None)
+    model = next((f for f in ggufs if f != mmproj), None)
+    return model, mmproj
+
+
+def _run_llamacpp_mtmd(prefix: str, weights: str, args: list[str]) -> int:
+    """VISION (image+text->text): hand off to llama.cpp's OWN multimodal binary `llama-mtmd-cli`.
+
+    Same llama.cpp package/engine as the text path -- just a different shipped binary. `weights` is the
+    model DIR holding two GGUFs: the quantized model + an `mmproj` vision projector (both required to
+    load a vision model). The positional args are `<image-path> [prompt...]`: the FIRST is an image
+    file, the rest is the text prompt (default to a generic 'describe' when omitted).
+    """
+    bindir = os.path.join(prefix, "bin")
+    mtmd = os.path.join(bindir, "llama-mtmd-cli")
+    if not os.path.isfile(mtmd):
+        _err(f"conda model: llama-mtmd-cli not found in {bindir}")
+        _err("  the engine (llamacpp-engine -> llama.cpp) is installed but ships no multimodal binary;")
+        _err("  a newer llama.cpp build is needed for vision (image-text-to-text).")
+        return 1
+
+    model, mmproj = _find_gguf_pair(weights)
+    if not model or not mmproj:
+        _err(f"conda model: vision model needs a model .gguf + an mmproj projector .gguf in {weights}")
+        _err(f"  found: model={model!r} mmproj={mmproj!r}")
+        return 1
+    if not args:
+        _err("conda model: this is a vision model -- it needs an image file (then an optional prompt).")
+        _err("  usage: conda model run <model> <image-file> [prompt...]")
+        return 2
+    image = args[0]
+    if not os.path.isfile(image):
+        _err(f"conda model: image file not found: {image}")
+        return 1
+    prompt = " ".join(args[1:]) or "Describe this image."
+
+    argv = [mtmd, "-m", model, "--mmproj", mmproj, "--image", image, "-p", prompt]
+    try:
+        return subprocess.run(argv, stdin=subprocess.DEVNULL).returncode
+    except OSError as exc:
+        _err(f"conda model: failed to exec llama-mtmd-cli: {exc}")
+        return 1
+
+
+# Engine -> run handler for TEXT GENERATION. onnx is intentionally absent (solve/gate-only in this
+# POC -- no bundled ONNX generate CLI); adding one is a localized change: a new handler + one line.
+# For text-gen the pointer's `engine` field drives dispatch (three engines, one task); non-text tasks
+# dispatch on `task` below. vLLM's run path is one-shot only and CUDA-box only (its GPU runtime is
+# linux-64 + CUDA), so it hands off to a tiny inline `from vllm import LLM` driver via the env python.
 _ENGINE_RUNNERS = {
     "llamacpp-engine": _run_llamacpp,
     "mlx-engine": _run_mlx,
+    "vllm-engine": _run_vllm,
 }
 
-# Engine -> serve handler (OpenAI-compatible HTTP endpoint). Same shape/absences as _ENGINE_RUNNERS;
-# onnx/vLLM stay absent (solve/gate-only in this POC). The pointer's `engine` field drives dispatch.
+# Task -> run handler for NON-TEXT modalities. The pointer's `task` field selects the I/O shape:
+# speech-to-text takes an audio file (whisper.cpp); image-text-to-text takes an image + prompt on the
+# SAME llama.cpp engine (its `llama-mtmd-cli` binary). text-to-speech (llama-tts, file-out) is the
+# next slot -- a handler + one line here -- once a TTS model is pinned in the roster. This is what
+# makes the run verb modality-general: text-gen keys on engine, everything else keys on task.
+_TASK_RUNNERS = {
+    "speech-to-text": _run_whispercpp,
+    "image-text-to-text": _run_llamacpp_mtmd,
+}
+
+
+def _run_handler_for(ptr: dict):
+    """Resolve the pointer to a run handler, or None if this model is solve/gate-only here.
+
+    Text generation has three engines (llama.cpp, MLX, vLLM) for one task, so it dispatches on
+    `engine`; every other modality dispatches on `task`. Keeping both tables behind one resolver means
+    `_weights_status` and `_cmd_run` agree on exactly what is runnable."""
+    task = ptr.get("task", "text-generation")
+    if task == "text-generation":
+        return _ENGINE_RUNNERS.get(ptr.get("engine", ""))
+    return _TASK_RUNNERS.get(task)
+
+# Engine -> serve handler (OpenAI-compatible HTTP endpoint). TEXT GENERATION ONLY, on purpose: an
+# OpenAI-compatible chat endpoint is a text-gen contract, and the non-text runners (whisper.cpp ASR,
+# llama.cpp vision) are one-shot file transforms with no standard streaming-server analogue here. So
+# serve stays keyed on `engine` (llama.cpp, MLX, vLLM) and the non-text tasks are DELIBERATELY absent
+# -- `conda model serve <whisper|vision model>` hits the honest "no serve path in this POC" message,
+# like onnx, rather than a crash. (whisper.cpp does ship whisper-server; wiring an ASR HTTP endpoint
+# is a future slot, not a gap.)
 _ENGINE_SERVERS = {
     "llamacpp-engine": _serve_llamacpp,
     "mlx-engine": _serve_mlx,
+    "vllm-engine": _serve_vllm,
 }
 
 
