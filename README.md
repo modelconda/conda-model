@@ -30,6 +30,48 @@ conda model run qwen2.5-0.5b                               # no prompt → inter
 conda model serve qwen2.5-0.5b --port 8080                 # OpenAI-compatible endpoint at :8080/v1
 ```
 
+**It's not only text.** The same machinery carries other modalities, because the runtime the solver
+already picks (`llama.cpp`) is itself polyglot and its sibling `whisper.cpp` is one `conda install`
+away. Nothing new in the resolver, fetch, or pointer — only a `task` field that tells the run verb
+the I/O shape:
+
+```bash
+conda install -c ./channel -c defaults whisper-base-en-ggml   # ASR: pulls whispercpp-engine -> whisper.cpp
+conda model run whisper-base-en ./clip.wav                    # audio in -> transcript on stdout
+
+conda install -c ./channel -c defaults qwen2-vl-2b-gguf       # vision: SAME llamacpp-engine, no new engine
+conda model run qwen2-vl-2b ./photo.jpg "What is in this image?"   # image + prompt in -> text out
+```
+
+Vision reuses the *identical* `llamacpp-engine` the text models pull — `conda model run` just hands
+off to that package's own `llama-mtmd-cli` binary instead of `llama-run`. ASR is a sibling engine
+(`whispercpp-engine → whisper.cpp`) with single-file `ggml` weights on the existing fetch path.
+`whisper.cpp` has no upstream `win-64` build, so the model is emitted into every subdir *except*
+`win-64` — a `CONDA_SUBDIR=win-64` solve is honestly refused (PackagesNotFound), the same platform
+gate the MLX model uses off Apple Silicon. `conda model serve` stays **text-generation only** by
+design (like the ONNX/vLLM solve-only entries): the non-text tasks give an honest "no serve path"
+message rather than a fake endpoint.
+
+**Choosing a quantization.** Each GGUF model ships as one conda *build* per quant (the same model,
+different weight file). A bare install resolves to the **default** quant (`Q4_K_M` — smaller, faster)
+by build number; selecting a higher-quality quant is **explicit**, exactly like picking a
+conda-forge CUDA build — conda never silently upgrades you:
+
+```bash
+conda install -c ./channel -c defaults qwen2.5-0.5b-gguf          # default quant (Q4_K_M)
+conda install -c ./channel -c defaults "qwen2.5-0.5b-gguf=*=q8_0" # explicit: the larger Q8_0 build
+```
+
+This is standard conda build-variant selection (the prefix.dev "models as conda packages"
+quant-variant pattern); see `recipe-examples/qwen2.5-0.5b-gguf/` for the recipe form. The quant is
+selected explicitly (a bare install takes the default quant by build number); the solver validates
+the pick against the metadata but never silently swaps one weight file for another.
+
+The MLX model carries the same quant axis (`conda install "qwen2.5-0.5b-mlx=*=8bit"`) — MLX quants
+are separate HF repos rather than files in one repo, but the packaging and selection are identical.
+The ONNX model is single-build on purpose: its upstream variants are hardware subfolders (a hardware
+axis, already covered by `onnx-engine`'s cpu/cuda builds), not quants, and it is solve/gate-only here.
+
 **Layer 2 — an app depends on a model** (what a model server structurally cannot package):
 
 ```bash
@@ -59,19 +101,23 @@ GPU; those rows are marked **override-simulated**.
 | # | Case | Command (essence) | Hardware | Result | What it proves |
 |---|------|-------------------|----------|--------|----------------|
 | 1 | Tool depends on a model | `install doc-summarizer` | any | **SOLVES** | One solve pulls tool + model + engine + real llama.cpp runtime via dependency edges |
-| 2 | GPU-only tool, incapable host | `install gpu-rag-tool` | CUDA/VRAM off | **REFUSED** | Transitive hardware refusal: tool → model → `vllm-engine` → `__cuda`/`__gpu_mem` |
-| 2b | Same tool, capable host | `install gpu-rag-tool` | CUDA 12.4 + 24 GiB *(override-simulated)* | **SOLVES** | Same command, only hardware facts changed → the gate **opens**, `vllm-engine (cuda0)` is pulled |
-| 3 | Format↔engine invariant | `install some-gptq-model llamacpp-engine` | CUDA/VRAM satisfied | **REFUSED** | With hardware satisfied, *only* the format block can refuse: ggml runs GGUF, not GPTQ |
-| 4 | Variant selection, no verb | `install qwen7b` | CUDA/VRAM off | **SOLVES** (`h_cpu`) | Solver picks the satisfiable build by **elimination** (h_gpu's vllm-engine is unsatisfiable) |
+| 2 | GPU-only model, incapable host | `install qwen2.5-7b-gptq` | CUDA/VRAM off | **REFUSED** | Transitive hardware refusal: model → `vllm-engine` → `__cuda`/`__gpu_mem` |
+| 2b | Same model, capable host | `install qwen2.5-7b-gptq` | linux-64, CUDA 12.4 + 24 GiB *(override-simulated)* | **SOLVES** | Same command, only hardware facts changed → the gate **opens**, `vllm-engine (cuda0)` + real `vllm` are pulled |
+| 3 | Format↔engine invariant | `install qwen2.5-7b-gptq llamacpp-engine` | linux-64, CUDA/VRAM satisfied | **REFUSED** | With hardware satisfied, *only* the format block can refuse: ggml runs GGUF, not GPTQ |
+| 4 | Explicit format, no auto-pick | `install qwen2.5-7b-gguf` vs `qwen2.5-7b-gptq` | any / linux-64+GPU | **user chooses** | The format is named explicitly (`-gguf` → llama.cpp, `-gptq` → vLLM); hardware only **refuses** an unsatisfiable pick, it never silently picks an engine for you |
 | 5 | Live inference (end-to-end) | `install` → `conda model run <name>` / `doc-summarizer` | any (CPU) | **GENERATES** | `conda model run` resolves name→weights via the `conda-model.json` pointer and dispatches to the engine's binary |
 | 5b | Weights not fetched (offline) | as #5, but offline install | any | **CLEAN EXIT** | Best-effort fetch: install succeeds + pointer valid, weights absent → guarded message, no crash |
+| 6 | ASR, a sibling engine | `install whisper-base-en-ggml` | mac/linux | **SOLVES** | Same solve machinery, new modality: pulls `whispercpp-engine → whisper.cpp` in one solve |
+| 6b | ASR platform gate | same, `CONDA_SUBDIR=win-64` | win-64 | **REFUSED** | `whisper.cpp` has no win-64 build → PackagesNotFound, an honest platform gate (mirrors MLX off macOS) |
+| 7 | Vision, the SAME engine | `install qwen2-vl-2b-gguf` | any (VRAM≥4) | **SOLVES** | Image-text-to-text on the *identical* `llamacpp-engine`; run hands off to its `llama-mtmd-cli` — the dependency you already declared is multi-modal |
 
-Rows 1–4 are `demo_solver.sh`; rows 5/5b are `demo_inference.sh`.
+Rows 1–4 are `demo_solver.sh`; rows 5/5b are `demo_inference.sh`. Rows 6–7 (multi-modal) are
+covered by `test_poc.py` (cases W/W2/V); `serve` is deliberately text-generation only.
 
 ## Coverage & honest gaps
 
 **Covered:** dependency resolution (1, 5), hardware refusal *and* its mirror-image permit (2, 2b),
-the stable format→engine invariant isolated from the hardware gate (3), variant selection (4), live
+the stable format→engine invariant isolated from the hardware gate (3), explicit-format selection (4), live
 generation (5), and the offline missing-weights path (5b).
 
 **Not covered (and why):**
@@ -81,10 +127,12 @@ generation (5), and the offline missing-weights path (5b).
   CUDA box is needed to confirm the runtime (see `08_eval_report.md`).
 - **`__gpu_mem` detection is not exercised live.** The demos override it; the plugin's real NVML
   and Apple-Silicon Metal (`recommendedMaxWorkingSetSize`) detection paths aren't run by either demo.
-- **`qwen7b` never selects `h_gpu`.** Both builds are satisfiable on capable hardware and stock
-  conda has no built-in preference for the GPU build, so it is chosen only by elimination when the
-  GPU build is unsatisfiable. Steering toward GPU on capable hardware needs an explicit
-  build-number/track policy — see `BACKLOG.md`.
+- **No auto engine-selection (by design).** An earlier draft shipped one model in two builds
+  (`h_cpu`→llama.cpp / `h_gpu`→vLLM) and let the solver pick. That was removed: llama.cpp runs on
+  GPUs too, so on capable hardware *both* builds are satisfiable and stock conda has no built-in
+  preference — the pick is arbitrary and silently overrides the user's engine choice. The shipped
+  design makes the format/engine **explicit in the model name** (`-gguf` → llama.cpp, `-gptq` →
+  vLLM); hardware virtual packages only ever **refuse** an unsatisfiable pick, they never choose one.
 - **`GGUF → vLLM` is deliberately not blocked.** It is a version-pinned *soft* cell (out-of-tree
   experimental plugin), not an architectural invariant, so it is intentionally left unencoded
   (`build_channel.py` header).
