@@ -13,8 +13,11 @@ vllm-engine, whispercpp-engine, onnx-engine). That is the same fact the solver k
 install agree on what is runnable.
 
 What repodata carries (and thus what we can show honestly): the engine (from ``depends``), the
-version, the license, the ``__gpu_mem`` VRAM floor (also from ``depends``), and which platform subdirs
-the package is published for. repodata does NOT carry a task label or a human description -- those
+version, the BUILD string, the license, the ``__gpu_mem`` VRAM floor (also from ``depends``), and
+which platform subdirs the package is published for. We list one row per published build -- so every
+quantization variant (``q4_k_m``, ``q8_0``, ``4bit``, ``int4`` ...) shows as its own line, the way
+``conda search`` lists each build rather than collapsing to one line per package. repodata does NOT
+carry a task label or a human description -- those
 live in each package's own metadata, not the channel index. Where a channel ALSO serves the standard
 ``channeldata.json`` (emitted by ``conda index`` / ``conda build``; present on anaconda.org), we
 opportunistically enrich rows with its per-package ``summary``/``description``. It is never required:
@@ -148,31 +151,33 @@ def search(term: str | None, channels: list[str] | None, platform: str | None) -
         _err("  check the channel URL(s) and your network, e.g.: conda model search -c <channel>")
         return 1
 
-    # Group by package name, keeping the highest version and unioning the subdirs it appears in.
-    from conda.models.version import VersionOrder
-    models: dict[str, dict] = {}
+    # Group by (name, version, BUILD) so every published build -- i.e. every quantization variant
+    # (q4_k_m, q8_0, 4bit, int4, ...) -- is its own row, mirroring how `conda search` lists each build
+    # rather than collapsing to one line per package. The build string is platform-independent for
+    # these model packages (the same quant ships across subdirs), so we still union the subdirs a given
+    # build appears in into one compact PLATFORMS cell instead of emitting a duplicate row per subdir.
+    models: dict[tuple[str, str, str], dict] = {}
     engine_records = []
     for r in records:
         engine, floor = _engine_and_floor(r.depends)
         if engine is None:
             continue  # not a runnable model package (no engine dep)
         engine_records.append(r)
-        row = models.get(r.name)
+        key = (r.name, r.version, r.build)
+        row = models.get(key)
         if row is None:
-            models[r.name] = {
-                "name": r.name, "version": r.version, "engine": engine,
+            models[key] = {
+                "name": r.name, "version": r.version, "build": r.build, "engine": engine,
                 "floor": floor, "license": r.license or "", "subdirs": {r.subdir},
             }
         else:
             row["subdirs"].add(r.subdir)
-            if VersionOrder(r.version) > VersionOrder(row["version"]):
-                row.update(version=r.version, engine=engine, floor=floor,
-                           license=r.license or row["license"])
 
     if term:
         t = term.lower()
-        models = {n: row for n, row in models.items()
-                  if t in n.lower() or t in _ENGINE_LABEL.get(row["engine"], row["engine"]).lower()}
+        models = {k: row for k, row in models.items()
+                  if t in row["name"].lower()
+                  or t in _ENGINE_LABEL.get(row["engine"], row["engine"]).lower()}
 
     if not models:
         if term:
@@ -185,34 +190,52 @@ def search(term: str | None, channels: list[str] | None, platform: str | None) -
         return 0
 
     descriptions = _load_channeldata(engine_records)
-    _print_table(models, descriptions, term)
+    _print_table(models, descriptions)
     return 0
 
 
-def _print_table(models: dict[str, dict], descriptions: dict[str, str], term: str | None) -> None:
+def _sort_key(row: dict):
+    """Order the exploded rows: by package name, then newest version first, then build string.
+
+    VersionOrder gives correct numeric ordering (so 1.0.0 sorts above 0.9.0); we negate it via a
+    reverse marker rather than sorting the whole table descending, because name must stay ascending.
+    """
+    from conda.models.version import VersionOrder
+    return (row["name"], _RevVersion(VersionOrder(row["version"])), row["build"])
+
+
+class _RevVersion:
+    """Wrap a VersionOrder so it sorts DESCENDING within an otherwise ascending sort key."""
+
+    __slots__ = ("v",)
+
+    def __init__(self, v):
+        self.v = v
+
+    def __lt__(self, other):
+        return self.v > other.v
+
+    def __eq__(self, other):
+        # Needed so tuple-key comparison of two same-version rows falls THROUGH to the BUILD element;
+        # without it, identity-based inequality would short-circuit and leave builds unsorted.
+        return self.v == other.v
+
+
+def _print_table(models: dict[tuple, dict], descriptions: dict[str, str]) -> None:
     have_desc = bool(descriptions)
-    header = ["MODEL PACKAGE", "VERSION", "ENGINE", "VRAM", "PLATFORMS", "LICENSE"]
+    header = ["MODEL PACKAGE", "VERSION", "BUILD", "ENGINE", "VRAM", "PLATFORMS", "LICENSE"]
     if have_desc:
         header.append("DESCRIPTION")
     rows = [header]
-    for name in sorted(models):
-        row = models[name]
+    for row in sorted(models.values(), key=_sort_key):
         vram = f">={row['floor']} GB" if row["floor"] else "-"
-        cells = [name, row["version"], _ENGINE_LABEL.get(row["engine"], row["engine"]),
+        cells = [row["name"], row["version"], row["build"] or "-",
+                 _ENGINE_LABEL.get(row["engine"], row["engine"]),
                  vram, _platforms_label(row["subdirs"]), row["license"] or "-"]
         if have_desc:
-            cells.append(descriptions.get(name, ""))
+            cells.append(descriptions.get(row["name"], ""))
         rows.append(cells)
 
     widths = [max(len(r[i]) for r in rows) for i in range(len(header))]
     for r in rows:
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(r)).rstrip())
-
-    n = len(models)
-    print()
-    noun = "model package" if n == 1 else "model packages"
-    lead = f"{n} {noun}" if not term else f"{n} match" + ("" if n == 1 else "es")
-    print(f"{lead}.  Install one with:  conda install -c <channel> <MODEL PACKAGE>")
-    print("Then:  conda model run <name> …   |   conda model chat <name>   |   conda model serve <name>")
-    if not have_desc:
-        print("(Descriptions are shown when the channel serves channeldata.json.)")
