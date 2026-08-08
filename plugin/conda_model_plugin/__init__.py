@@ -46,7 +46,7 @@ import os
 from conda import plugins
 from conda.core.path_actions import Action
 
-from . import announce, fetch, gc, gpu_mem, subcommand
+from . import announce, fetch, gc, gpu_mem, search, subcommand  # noqa: F401  (search used via subcommand)
 
 
 @plugins.hookimpl
@@ -83,20 +83,18 @@ class PrefetchWeightsAction(Action):
         except Exception:
             return  # never let discovery failures abort a transaction
         for f in pending:
-            mb = int(f.get("size_bytes") or 0) // (1024 * 1024)
-            size_note = f" (~{mb} MB)" if mb else ""
+            size = int(f.get("size_bytes") or 0)
+            size_note = f" ({fetch._fmt_size(size)})" if size else ""
             fname = f.get("filename") or "weights"
             # Lead with a newline to break off conda's "Executing transaction" spinner (same trick
-            # the post-link uses for .messages.txt) so the live bar below owns its own row.
-            print(
-                f"\nconda-model: prefetching {f.get('model_id', '?')} — {fname}{size_note} "
-                "into the shared cache — this is the slow step:"
-            )
+            # the post-link uses for .messages.txt) so the live bar below owns its own row. One clean
+            # line -> bar; the model package's post-link prints the single "✓ ready" once it links.
+            print(f"\nconda-model: downloading {f.get('model_id', '?')} weights — {fname}{size_note}")
             try:
                 fetch.download_to_cache(
                     f["source_url"],
                     f["source_sha256"],
-                    int(f.get("size_bytes") or 0),
+                    size,
                     filename=f.get("filename"),
                 )
             except Exception:
@@ -142,7 +140,7 @@ def conda_post_commands():
 def conda_subcommands():
     yield plugins.CondaSubcommand(
         name="model",
-        summary="Run and inspect installed conda-model models (run/list/info)",
+        summary="Discover, run, and inspect conda-model models (search/run/chat/serve/list/info)",
         action=subcommand.execute,
         configure_parser=subcommand.configure_parser,
     )

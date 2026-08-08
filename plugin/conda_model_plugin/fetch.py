@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+import time
 import urllib.request
 
 from conda.base.context import context
@@ -45,21 +46,42 @@ def cached_path(sha256: str, root: str | None = None, filename: str | None = Non
     return os.path.join(cache_dir(root), f"{sha256}{_suffix(filename)}")
 
 
-def _fmt_mb(n: int) -> str:
-    return f"{n / (1024 * 1024):.0f}"
+_MB = 1024 * 1024
+_GB = 1024 * _MB
 
 
-def _render_bar(done: int, total: int, width: int = 32) -> None:
-    # Single carriage-returned line so it updates in place; \r keeps it on one row.
+def _fmt_size(n: float) -> str:
+    """Human byte count: GB with one decimal at >=1 GB, else whole MB (matches the download scale)."""
+    if n >= _GB:
+        return f"{n / _GB:.1f} GB"
+    return f"{n / _MB:.0f} MB"
+
+
+def _fmt_eta(seconds: float) -> str:
+    """Compact ETA: ~Ns under a minute, ~NmNNs otherwise."""
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"~{seconds}s"
+    return f"~{seconds // 60}m{seconds % 60:02d}s"
+
+
+def _render_bar(done: int, total: int, elapsed: float = 0.0, width: int = 28) -> None:
+    # Single carriage-returned line so it updates in place; \r keeps it on one row. We pad with two
+    # trailing spaces + \r-overwrite so a shrinking line (e.g. ETA "~9s" after "~1m03s") leaves no
+    # stale characters behind.
+    rate = (done / elapsed) if elapsed > 0 else 0.0
+    speed = f"{_fmt_size(rate)}/s" if rate > 0 else ""
     if total > 0:
         frac = min(1.0, done / total)
         filled = int(frac * width)
         bar = "#" * filled + "-" * (width - filled)
-        sys.stdout.write(
-            f"\rconda-model: [{bar}] {frac * 100:4.0f}%  {_fmt_mb(done)}/{_fmt_mb(total)} MB"
-        )
-    else:  # unknown length -> just show bytes so far
-        sys.stdout.write(f"\rconda-model: {_fmt_mb(done)} MB")
+        eta = _fmt_eta((total - done) / rate) if rate > 0 and done < total else ""
+        tail = "   ".join(x for x in (speed, eta) if x)
+        line = (f"  [{bar}] {frac * 100:4.0f}%  {_fmt_size(done)}/{_fmt_size(total)}"
+                + (f"   {tail}" if tail else ""))
+    else:  # unknown length -> just show bytes so far (+ speed if known)
+        line = f"  {_fmt_size(done)}" + (f"   {speed}" if speed else "")
+    sys.stdout.write("\r" + line + "  ")
     sys.stdout.flush()
 
 
@@ -80,6 +102,7 @@ def download_to_cache(url: str, sha256: str, size_bytes: int, root: str | None =
     h = hashlib.sha256()
     done = 0
     total = size_bytes if size_bytes and size_bytes > 0 else 0
+    start = time.monotonic()
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "conda-model-plugin"})
         with urllib.request.urlopen(req, timeout=30) as resp, open(tmp, "wb") as out:
@@ -95,7 +118,7 @@ def download_to_cache(url: str, sha256: str, size_bytes: int, root: str | None =
                 out.write(chunk)
                 h.update(chunk)
                 done += len(chunk)
-                _render_bar(done, total)
+                _render_bar(done, total, time.monotonic() - start)
         sys.stdout.write("\n")
         sys.stdout.flush()
 
