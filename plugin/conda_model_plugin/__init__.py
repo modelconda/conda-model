@@ -16,22 +16,24 @@ different constraints; the solver picks the satisfiable one).
 
 The ``conda model`` subcommand that DOES exist is the stateless run/introspect DX verb (subcommand.py)
 that BACKLOG.md / 09_why_conda_model.md left open: ``run`` reads the ``conda-model.json`` handoff
-pointer, resolves a model NAME -> ``weights_path``, dispatches on the pointer's ``engine``, and hands
-off to the engine's own binary (``llama-run``) — no reimplemented inference, no install/resolve path.
+pointer, resolves a model NAME -> weights path (materializing weights lazily via
+``conda_model_runtime.ensure_weights``), dispatches on the pointer's ``engine``, and hands off to the
+engine's own binary (``llama-run``) — no reimplemented inference, no install/resolve path.
 As a base-loaded subcommand it needs no ``conda activate`` (unlike the activation hook it replaced).
 
 The one thing stock conda genuinely cannot do is express GPU memory as a solvable fact. That gap —
 and only that gap — is what the virtual-package hook closes. ``__gpu_mem`` is reported per platform:
 discrete VRAM via NVML on NVIDIA, Metal ``recommendedMaxWorkingSetSize`` on Apple Silicon (gpu_mem.py).
 
-The pre-transaction hook is scoped to UX/PERFORMANCE, not resolution: a package's post-link CAN fetch
-weights, but conda captures its stdout and flushes it only after it exits, so a multi-minute download
-looks like a silent hang. This hook runs in conda's own process (live stdout) BEFORE link/post-link,
-so it can show a real progress bar. It only pre-populates the shared cache; the post-link stays the
-owner of "make weights usable in this env" and is the fallback when this plugin is absent (stock
-conda). Both write the same sha-named cache file atomically, so the post-link's ``if [ ! -f CACHED ]``
-guard skips the download when this hook already fetched it. Best-effort: it never aborts a
-transaction (offline / any error -> the post-link fallback handles it). See fetch.py / announce.py.
+The pre-transaction hook is scoped to UX/PERFORMANCE, not resolution: weights are materialized lazily
+on the RUN path by ``conda_model_runtime.ensure_weights`` (check-first, works under conda AND pixi), so
+they need not download during a transaction at all. But when they DO, this hook pre-warms the shared
+cache in conda's own process (live stdout) BEFORE link, so a multi-minute download shows a real
+progress bar instead of looking like a silent hang. It only pre-populates the cache; ``ensure_weights``
+stays the owner of "make weights usable in this env" and, being check-first, is a no-op for anything
+this hook already fetched (both write the same sha-named cache file atomically). Strictly optional and
+best-effort: it never aborts a transaction, and ``CONDA_MODEL_NO_PREFETCH`` skips it entirely (offline /
+any error / plugin absent -> the first run fetches instead). See fetch.py / announce.py.
 
 The GC hook is scoped to cache HYGIENE, not resolution: the model package fetches weights once into a
 shared content-addressed cache and hardlinks them per-env; this hook sweeps cache entries whose
@@ -60,12 +62,13 @@ def conda_virtual_packages():
 
 
 class PrefetchWeightsAction(Action):
-    """Pre-transaction action: prefetch declared weights into the shared cache with a live bar.
+    """Pre-transaction action: OPTIONALLY pre-warm the shared weights cache with a live bar.
 
-    Runs BEFORE link/post-link, in conda's process (live stdout). For each about-to-link package
-    that declares ``info/conda-model.json`` and whose weights are not yet cached, it announces the
-    download and streams it in. Strictly best-effort: any failure is swallowed so the transaction
-    proceeds and the package's post-link (the fallback) materializes the weights instead.
+    Runs BEFORE link, in conda's process (live stdout). For each about-to-link package that declares
+    ``info/conda-model.json`` and whose weights are not yet cached, it announces the download and
+    streams it into the shared cache. This is a pure UX pre-warm: weights are materialized on the run
+    path by ``ensure_weights`` regardless, so any failure here is swallowed and the first run fetches
+    instead. Strictly best-effort; ``CONDA_MODEL_NO_PREFETCH`` disables it.
     """
 
     def verify(self) -> Exception | None:
@@ -73,8 +76,8 @@ class PrefetchWeightsAction(Action):
         return None
 
     def execute(self) -> None:
-        # Escape hatch: skip the live prefetch entirely and let the post-link fetch instead. Doubles
-        # as the way to exercise the "plugin absent" fallback without uninstalling the plugin (which
+        # Escape hatch: skip the live pre-warm entirely and let the first run fetch instead. Doubles
+        # as the way to exercise the "plugin absent" path without uninstalling the plugin (which
         # would also disable the libmamba solver under CONDA_NO_PLUGINS).
         if os.environ.get("CONDA_MODEL_NO_PREFETCH"):
             return
@@ -86,9 +89,9 @@ class PrefetchWeightsAction(Action):
             size = int(f.get("size_bytes") or 0)
             size_note = f" ({fetch._fmt_size(size)})" if size else ""
             fname = f.get("filename") or "weights"
-            # Lead with a newline to break off conda's "Executing transaction" spinner (same trick
-            # the post-link uses for .messages.txt) so the live bar below owns its own row. One clean
-            # line -> bar; the model package's post-link prints the single "✓ ready" once it links.
+            # Lead with a newline to break off conda's "Executing transaction" spinner so the live bar
+            # below owns its own row. This only pre-warms the shared cache; the first `conda model run`
+            # (via ensure_weights) hardlinks it into the env and is a no-op on the download.
             print(f"\nconda-model: downloading {f.get('model_id', '?')} weights — {fname}{size_note}")
             try:
                 fetch.download_to_cache(
@@ -98,7 +101,7 @@ class PrefetchWeightsAction(Action):
                     filename=f.get("filename"),
                 )
             except Exception:
-                # Any unexpected error -> leave it for the post-link fallback. Do not raise.
+                # Any unexpected error -> leave it for the run-path ensure_weights fetch. Do not raise.
                 continue
 
     def reverse(self) -> None:

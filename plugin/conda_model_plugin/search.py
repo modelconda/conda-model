@@ -13,8 +13,8 @@ vllm-engine, whispercpp-engine, onnx-engine). That is the same fact the solver k
 install agree on what is runnable.
 
 What repodata carries (and thus what we can show honestly): the engine (from ``depends``), the
-version, the BUILD string, the license, the ``__gpu_mem`` VRAM floor (also from ``depends``), and
-which platform subdirs the package is published for. We list one row per published build -- so every
+version, the BUILD string, the license, the ``__gpu_mem`` VRAM floor (from ``constrains`` now, with a
+``depends`` fallback for un-rebuilt channels), and which platform subdirs the package is published for. We list one row per published build -- so every
 quantization variant (``q4_k_m``, ``q8_0``, ``4bit``, ``int4`` ...) shows as its own line, the way
 ``conda search`` lists each build rather than collapsing to one line per package. repodata does NOT
 carry a task label or a human description -- those
@@ -40,23 +40,33 @@ def _err(msg: str) -> None:
     print(msg, file=sys.stderr)
 
 
-def _engine_and_floor(depends: list[str]) -> tuple[str | None, str | None]:
-    """From a record's ``depends``, pull the ``*-engine`` it needs and any ``__gpu_mem`` floor.
+def _engine_and_floor(depends: list[str],
+                      constrains: list[str] | None = None) -> tuple[str | None, str | None]:
+    """Pull the ``*-engine`` a record needs (from ``depends``) and any ``__gpu_mem`` floor.
 
     Returns (engine_name, gpu_mem_floor) -- either may be None. The engine is the dependency whose
-    (unversioned) name ends in ``-engine``; the floor is the numeric bound of a ``__gpu_mem >=N`` dep.
+    (unversioned) name ends in ``-engine``. The VRAM floor is now shipped in ``constrains`` (a
+    constrains entry against an absent virtual package is vacuously satisfied, so it is a pixi-safe
+    no-op yet still enforced when the plugin exports ``__gpu_mem``). We scan ``constrains`` first, then
+    fall back to scanning ``depends`` so an un-rebuilt channel (floor still in ``depends``) keeps
+    rendering its VRAM column. The engine name always comes from ``depends``.
     """
     engine = None
     floor = None
+
+    def _floor_of(specs):
+        for spec in specs or ():
+            if str(spec).split()[0] == "__gpu_mem":
+                parts = str(spec).replace(">=", " ").split()  # "__gpu_mem >=4" -> "4"
+                if len(parts) >= 2:
+                    return parts[-1]
+        return None
+
     for dep in depends or ():
         head = str(dep).split()[0]
         if head.endswith(_ENGINE_SUFFIX):
             engine = head
-        elif head == "__gpu_mem":
-            # e.g. "__gpu_mem >=4" -> "4"
-            parts = str(dep).replace(">=", " ").split()
-            if len(parts) >= 2:
-                floor = parts[-1]
+    floor = _floor_of(constrains) or _floor_of(depends)
     return engine, floor
 
 
@@ -159,7 +169,7 @@ def search(term: str | None, channels: list[str] | None, platform: str | None) -
     models: dict[tuple[str, str, str], dict] = {}
     engine_records = []
     for r in records:
-        engine, floor = _engine_and_floor(r.depends)
+        engine, floor = _engine_and_floor(r.depends, getattr(r, "constrains", None))
         if engine is None:
             continue  # not a runnable model package (no engine dep)
         engine_records.append(r)

@@ -16,7 +16,8 @@ conda install -n base -c "file://$PWD/channel" -c defaults conda-model-plugin  #
 
 The `conda model` run verb comes from the `conda-model-plugin` package — it lives in the same channel
 as the models and installs with plain `conda install` (this project assumes conda; there is no pip
-step). Solve and install (`demo_solver.sh`) work with or without it.
+step). Solve and install (`demo_solver.sh`) work with or without it. The same channel is also
+**pixi-compatible with no plugin** — see [Same experience under pixi](#same-experience-under-pixi-no-conda-plugin).
 
 ### Run it, in two layers
 
@@ -91,6 +92,39 @@ into an app, with conda still owning no daemon or runtime state. `conda model li
 the verb. `doc-summarizer` is the app layer: it reads the same
 pointer and delegates to `llama-run` by absolute path (on **stock conda, no plugin**) — an app that
 declares its model in its dependency graph.
+
+### Same experience under pixi (no conda plugin)
+
+The packages are **pixi-compatible with no plugin**. Two conda-only mechanisms were made
+manager-agnostic to get there: the `__gpu_mem` VRAM floor moved from `depends` to `constrains` (a
+floor against an *absent* virtual package is vacuously satisfied — a no-op under pixi, still enforced
+under conda + plugin), and weight fetch moved out of a post-link script into a conda-free
+`conda-model-runtime` package that fetches lazily on first use. So a `pixi add` solve **succeeds**,
+the pointer lands as ordinary package content, and weights materialize on the first run.
+
+`conda-model-runtime` ships a `$PREFIX/bin/conda-model-run` that mirrors the plugin's verbs off the
+*same* shared dispatch code, so a one-line `pixi.toml` task alias reads exactly like the conda side:
+
+```toml
+[dependencies]
+"qwen2.5-0.5b-gguf" = "*"
+
+[tasks]
+model = "conda-model-run"   # so `pixi run model <verb>` mirrors `conda model <verb>`
+```
+
+```bash
+pixi add qwen2.5-0.5b-gguf                                    # solve succeeds (floor is a no-op here)
+pixi run model run   qwen2.5-0.5b "In one sentence, what is conda?"   # lazy-fetches, then generates
+pixi run model chat  qwen2.5-0.5b                             # interactive REPL
+pixi run model serve qwen2.5-0.5b --port 8080                # OpenAI-compatible endpoint
+```
+
+**GC under pixi is manual** (pixi runs no uninstall hook). Reclaim the shared weights cache with
+`pixi run model gc` — **run it *before* `pixi remove <model>`**: the model transitively pulls
+`conda-model-runtime`, so removing the model also removes the `conda-model-run` tool that implements
+the task. (Or just `rm -rf <root>/conda-model-cache`.) Under conda this is automatic — the plugin's
+post-command GC reclaims after `conda remove`.
 
 ## Use-case matrix
 

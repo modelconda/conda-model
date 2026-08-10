@@ -14,6 +14,9 @@ requires-python = ">=3.9"
 # NOTE: pip name is `pyobjc-framework-Metal`; the conda recipe uses lowercase `pyobjc-framework-metal
 #       # [osx and arm64]`.
 dependencies = [
+    # The conda-free fetch/run mechanism the plugin single-sources (fetch.py shims over it; the run
+    # verb calls its ensure_weights). Same package every *-engine depends on.
+    "conda-model-runtime",
     "pyobjc-framework-Metal ; platform_system == 'Darwin' and platform_machine == 'arm64'",
 ]
 
