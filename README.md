@@ -102,7 +102,7 @@ under conda + plugin), and weight fetch moved out of a post-link script into a c
 `conda-model-runtime` package that fetches lazily on first use. So a `pixi add` solve **succeeds**,
 the pointer lands as ordinary package content, and weights materialize on the first run.
 
-`conda-model-runtime` ships a `$PREFIX/bin/conda-model-run` that mirrors the plugin's verbs off the
+`conda-model-runtime` ships a `$PREFIX/bin/conda-model` that mirrors the plugin's verbs off the
 *same* shared dispatch code, so a one-line `pixi.toml` task alias reads exactly like the conda side:
 
 ```toml
@@ -110,7 +110,7 @@ the pointer lands as ordinary package content, and weights materialize on the fi
 "qwen2.5-0.5b-gguf" = "*"
 
 [tasks]
-model = "conda-model-run"   # so `pixi run model <verb>` mirrors `conda model <verb>`
+model = "conda-model"   # so `pixi run model <verb>` mirrors `conda model <verb>`
 ```
 
 ```bash
@@ -122,7 +122,7 @@ pixi run model serve qwen2.5-0.5b --port 8080                # OpenAI-compatible
 
 **GC under pixi is manual** (pixi runs no uninstall hook). Reclaim the shared weights cache with
 `pixi run model gc` — **run it *before* `pixi remove <model>`**: the model transitively pulls
-`conda-model-runtime`, so removing the model also removes the `conda-model-run` tool that implements
+`conda-model-runtime`, so removing the model also removes the `conda-model` tool that implements
 the task. (Or just `rm -rf <root>/conda-model-cache`.) Under conda this is automatic — the plugin's
 post-command GC reclaims after `conda remove`.
 
