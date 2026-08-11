@@ -36,7 +36,21 @@ import re
 import sys
 from collections import deque
 
+from conda.exceptions import CondaError
+
 from . import gpu_mem
+
+
+class CondaModelMemoryError(CondaError):
+    """A to-link model's ``__gpu_mem`` floor exceeds the host's detected GPU memory.
+
+    A conda ``CondaError`` subclass so it aborts the command like any other solve-time refusal, and so
+    conda's CLI prints ``CondaModelMemoryError: <message>`` -- the class name IS the visible prefix
+    (conda renders exceptions via ``repr``), carrying the conda-model signal without a redundant text
+    tag. The tree-formatted message is built by ``check()``; ``reportable`` stays False (inherited): this
+    is expected user-facing feedback, not a conda bug to file.
+    """
+
 
 # Matches a `__gpu_mem >=N` (raw-string) or `__gpu_mem[version='>=N']` (MatchSpec bracket-form)
 # constrains entry; captures the operator (`>=` or strict `>`) and the integer GiB floor. `\D*?`
@@ -215,8 +229,9 @@ def check(link_precs, unlink_precs=()) -> str | None:
 
     color = _use_color()
     tree = _render_tree(violations, link_precs, have, color)
-    header = _paint("conda-model: refusing to install", _BOLD, color)
-    # Keep the phrase "below the required floor" verbatim -- tests (F2g) and users key on it.
+    # The class name (CondaModelMemoryError) is conda's printed prefix, so the message itself does not
+    # repeat "conda-model". Keep "below the required floor" verbatim -- tests (F2g) and users key on it.
+    header = _paint("refusing to install", _BOLD, color)
     return (
         f"{header}\n"
         f"detected GPU memory {have} GiB is below the required floor:\n\n"

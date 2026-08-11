@@ -31,8 +31,8 @@ which is declared in ``constrains`` (pixi/mamba-safe) but not yet honored by lib
 packages. It fires from ``conda_post_solves``, right after the solver produces the link diff and BEFORE
 conda prints the install plan or asks to confirm -- so a refusal aborts earlier than a pre-transaction
 verify() would, and (running during the solve) it also gates ``--dry-run``. Detected VRAM below a
-declared floor raises a ``CondaError`` that aborts the command; VRAM not reported (pixi/mamba/
-plugin-absent/no-GPU) proceeds. See vram_gate.py.
+declared floor raises a ``CondaModelMemoryError`` that aborts the command; VRAM not reported (pixi/
+mamba/plugin-absent/no-GPU) proceeds. See vram_gate.py.
 
 The pre-transaction hook is scoped to UX/PERFORMANCE, not resolution: weights are materialized lazily
 on the RUN path by ``conda_model_runtime.ensure_weights`` (check-first, works under conda AND pixi), so
@@ -57,9 +57,9 @@ import os
 
 from conda import plugins
 from conda.core.path_actions import Action
-from conda.exceptions import CondaError
 
 from . import announce, fetch, gc, gpu_mem, search, subcommand, vram_gate  # noqa: F401  (search used via subcommand)
+from .vram_gate import CondaModelMemoryError
 
 log = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ def _vram_gate_post_solve(repodata_fn: str, unlink_precs, link_precs) -> None:
     so a refusal aborts earlier than a pre-transaction verify() would (which fires at "Verifying
     transaction", after the plan and the prompt). Because it runs during the solve, it also gates
     ``--dry-run`` (pre-transaction actions are skipped under --dry-run). conda invokes post-solve hooks
-    with no try/except, so a raised ``CondaError`` propagates and aborts the command.
+    with no try/except, so a raised ``CondaModelMemoryError`` propagates and aborts the command.
 
     Fails OPEN: a bug in the gate must never wedge an otherwise-valid solve, so any unexpected error is
     swallowed and the transaction proceeds (the declared floor is advisory, not safety-critical) — but
@@ -101,7 +101,7 @@ def _vram_gate_post_solve(repodata_fn: str, unlink_precs, link_precs) -> None:
         log.warning("conda-model: VRAM gate check failed; proceeding without it", exc_info=True)
         return
     if message:
-        raise CondaError(message)
+        raise CondaModelMemoryError(message)
 
 
 class PrefetchWeightsAction(Action):
