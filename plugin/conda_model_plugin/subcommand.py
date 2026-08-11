@@ -6,6 +6,7 @@ BACKLOG.md / 09_why_conda_model.md). This is the one piece those docs explicitly
 stateless helper for *running* an already-installed model, plus two read-only introspection verbs.
 
   conda model search [term]              discover INSTALLABLE models in the configured channels
+  conda model fetch [model ...]          prefetch weights now (CI); no args = every installed model
   conda model run   <model> [input...]   ONE-SHOT inference (needs input); dispatch on engine, hand off
   conda model chat  <model>              INTERACTIVE chat REPL (text-generation engines)
   conda model serve <model>              serve the model over an OpenAI-compatible HTTP endpoint
@@ -108,7 +109,7 @@ def _weights_status(ptr: dict) -> str:
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
     """Add the search/run/chat/serve/list/info sub-verbs. Each takes conda-standard -n/-p selectors."""
-    sub = parser.add_subparsers(dest="cmd", metavar="{search,run,chat,serve,list,info}")
+    sub = parser.add_subparsers(dest="cmd", metavar="{search,fetch,run,chat,serve,list,info}")
 
     def _add_target(p: argparse.ArgumentParser) -> None:
         # dest `name`/`prefix` so conda's determine_target_prefix() picks them up unchanged.
@@ -163,6 +164,14 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_serve.add_argument("--port", default="8080", help="port to listen on (default: 8080)")
     p_serve.add_argument("--api-key", default=None,
                          help="require this API key (llama.cpp only; MLX's server has no auth flag)")
+
+    p_fetch = sub.add_parser("fetch",
+                             help="prefetch model weights now (e.g. in CI) instead of lazily on first run",
+                             epilog="With no model names, prefetches every installed model. Exits non-zero "
+                                    "if any weights could not be fetched, so a CI step fails loudly.")
+    _add_target(p_fetch)
+    p_fetch.add_argument("models", nargs="*",
+                         help="model name(s) to prefetch (default: all installed; see `conda model list`)")
 
     p_list = sub.add_parser("list", help="list installed models in the target environment")
     _add_target(p_list)
@@ -269,6 +278,48 @@ def _cmd_info(prefix: str, model: str) -> int:
         if val:
             print(f"  {key.ljust(width)} : {val}")
     return 0
+
+
+def _cmd_fetch(prefix: str, models: list[str]) -> int:
+    """Prefetch weights NOW instead of lazily on first run -- the CI / warm-the-cache verb.
+
+    `run`/`chat`/`serve` materialize weights on first use, which is wrong for CI: it puts a multi-GB
+    download on the critical path of the first request and hides a broken/offline fetch until then.
+    `fetch` moves that download into an explicit, cache-able step (e.g. a CI stage that populates the
+    shared cache before tests). With no model names it prefetches every installed model. Returns
+    non-zero if ANY named/installed model's weights could not be made present, so a CI step fails
+    loudly rather than deferring the failure to run time. Uses the SAME check-first `_ensure_weights`
+    the run path uses, so it is a no-op for already-present weights and for gate/solve-only models."""
+    pointers = _load_pointers(prefix)
+    if models:
+        targets = {}
+        missing = False
+        for m in models:
+            ptr = _resolve_model(m, pointers)
+            if ptr is None:
+                missing = True
+            else:
+                targets[m] = ptr
+        if missing:
+            return 1
+    else:
+        targets = pointers
+    if not targets:
+        _err(f"conda model: no models installed in {prefix}")
+        _err("  install one first, e.g.:  conda install -c <channel> qwen2.5-0.5b-gguf")
+        return 0
+    failed = 0
+    for mid, ptr in targets.items():
+        if not (ptr.get("files") or []):
+            print(f"conda model: {mid} is gate/solve-only — no weights to fetch")
+            continue
+        weights = _ensure_weights(ptr)
+        if _weights_present(weights):
+            print(f"conda model: {mid} weights present — {weights}")
+        else:
+            _err(f"conda model: {mid} weights could not be fetched (offline? re-run online)")
+            failed += 1
+    return 1 if failed else 0
 
 
 def _cmd_run(prefix: str, model: str, text: str = "", image: str | None = None,
@@ -428,12 +479,14 @@ def _split_passthrough() -> list[str]:
 
 def execute(args: argparse.Namespace) -> int:
     if not getattr(args, "cmd", None):
-        _err("usage: conda model {search,run,chat,serve,list,info} ...  (try `conda model search`)")
+        _err("usage: conda model {search,fetch,run,chat,serve,list,info} ...  (try `conda model search`)")
         return 2
     # search hits the channels, not an installed env -> it must NOT resolve a target prefix.
     if args.cmd == "search":
         return _cmd_search(args.term, getattr(args, "channels", None), getattr(args, "platform", None))
     prefix = _target_prefix(args)
+    if args.cmd == "fetch":
+        return _cmd_fetch(prefix, list(getattr(args, "models", []) or []))
     if args.cmd == "list":
         return _cmd_list(prefix)
     if args.cmd == "info":
