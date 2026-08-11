@@ -1,0 +1,90 @@
+# Running under pixi and mamba (no plugin)
+
+The same packages install under [pixi](https://pixi.sh) — and under mamba — with no conda plugin.
+That matters because it proves the design is a *packaging convention*, not a conda feature:
+resolution, install, and the weights handoff are all ordinary package mechanics. The `conda-model`
+CLI that drives them is a conda-free package (`conda-model-runtime`), so it runs under any of conda,
+mamba, or pixi. This page uses pixi as the worked example.
+
+## What made it manager-agnostic
+
+Two mechanisms were originally conda-only. Both were reworked so a plain `pixi add` succeeds:
+
+- **The VRAM floor moved from `depends` to `constrains`.** A floor against an *absent* virtual
+  package (`__gpu_mem`) is vacuously satisfied — so it's a no-op under pixi, while still enforced
+  under conda + plugin. (In practice the demo's `__gpu_mem` constraint is forward-compatibility: only
+  `depends` gates virtual packages in current libmamba.)
+- **Weight fetching left the post-link script.** It lives in the conda-free `conda-model-runtime`
+  package, which fetches lazily on first use. So the pointer lands as ordinary package content and
+  weights materialize on the first run.
+
+`conda-model-runtime` ships a `conda-model` binary that mirrors the plugin's verbs off the *same*
+shared dispatch code. So a one-line task alias reads exactly like the conda side:
+
+```toml
+# pixi.toml
+[dependencies]
+"qwen2.5-0.5b-gguf" = "*"
+
+[tasks]
+model = "conda-model"   # `pixi run model <verb>` mirrors `conda model <verb>`
+```
+
+```bash
+pixi search 'qwen*'                                 # discover — see the note below
+pixi add qwen2.5-0.5b-gguf                           # solve succeeds (VRAM floor is a no-op here)
+pixi run model run  qwen2.5-0.5b "What is conda?"    # lazy-fetches, then generates
+pixi run model chat qwen2.5-0.5b                     # interactive REPL
+pixi run model serve qwen2.5-0.5b --port 8080        # OpenAI-compatible endpoint
+```
+
+The pixi-side CLI supports `run`, `chat`, `serve`, `fetch`, and `gc`. It omits `list`/`info`/`search`
+— discovery and introspection stay where pixi already does them (see below).
+
+## Prefetch in CI with `fetch`
+
+`run`/`chat`/`serve` fetch weights lazily on first use, which is wrong for CI: it puts a multi-GB
+download on the critical path of the first request and hides a broken/offline fetch until then.
+`fetch` downloads and verifies weights **now**, as an explicit, cacheable step:
+
+```bash
+pixi run model fetch                    # prefetch every installed model
+pixi run model fetch qwen2.5-0.5b       # or name specific ones
+```
+
+It reuses the same check-first materialization, so it's a no-op once weights are present, and it
+**exits non-zero if any fetch fails** — so a CI stage fails loudly instead of deferring the failure
+to run time. Point the cache somewhere CI persists between runs with `CONDA_MODEL_CACHE`.
+
+## Discovery is pixi-native
+
+There is intentionally no `conda-model search` on the pixi side — use pixi's own `pixi search`, with
+two gotchas:
+
+- **Quote the wildcard** (`pixi search 'qwen*'`), or your shell (zsh) tries to glob `qwen*` against
+  local files and aborts before pixi runs.
+- **pixi matches exact names**, so the `*` is required for a broad search (bare `qwen` errors with
+  "please use a wildcard"). `pixi search qwen2.5-0.5b-gguf` (exact name) lists every build — i.e.
+  every quant.
+
+Run it inside the workspace (or pass `-c ./channel`) so the local channel is in scope.
+
+## GC is manual under pixi
+
+pixi runs no uninstall hook, so cache reclamation is manual. Run it **before** `pixi remove`:
+
+```bash
+pixi run model gc          # reclaim the shared weights cache
+pixi remove qwen2.5-0.5b-gguf
+```
+
+Order matters: the model transitively pulls `conda-model-runtime`, so removing the model also removes
+the `conda-model` tool that implements `gc`. (Or just `rm -rf <root>/conda-model-cache`.) Under conda
+this is automatic — the plugin's post-command hook reclaims after `conda remove`.
+
+## The demo workspace
+
+`pixi/pixi.toml` in this repo is a ready-to-run workspace: channels `["../channel", "conda-forge"]`,
+the `model = "conda-model"` task alias, and a couple of models already listed as dependencies
+(`qwen2.5-0.5b-gguf`, `qwen2-vl-2b-gguf`). Run `python build_channel.py` first so `../channel` exists,
+then `pixi run model run qwen2.5-0.5b "What is conda?"` from inside `pixi/`.

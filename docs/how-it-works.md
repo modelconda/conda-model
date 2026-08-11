@@ -1,0 +1,139 @@
+# How it works
+
+An inference stack is three ecosystems stapled together: system libraries, a Python (or native)
+engine, and model weights. conda-model puts all three in one solver graph so `conda install`
+resolves the whole thing — matched to your hardware, refused when it can't run.
+
+There are three moving parts: the **packages** the solver reasons over, the **pointer file** each
+model install leaves on disk, and the **run verb** that turns a model name into a running process.
+
+## 1. The packages, and the matching
+
+Everything is an ordinary conda package. There is no `conda model` logic in the solve at all — it's
+the stock libmamba solver reading normal metadata.
+
+- **Model packages** (`qwen2.5-0.5b-gguf`, `qwen2.5-7b-gptq`, …) carry no weights — just a small
+  pointer file (see below) and `depends` edges to a compatible engine.
+- **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `whispercpp-engine`,
+  `onnx-engine`) depend on the real runtime (`llama.cpp`, `vllm`, …) and declare their hardware
+  needs.
+- **Tool packages** (`doc-summarizer`) list a model in their own `run` dependencies.
+
+Two kinds of constraint make the match trustworthy:
+
+**Format → engine (a stable invariant).** llama.cpp's ggml runtime executes GGUF *only* — a
+pre-quantized GPTQ checkpoint can't be loaded by it, ever, without re-quantizing from source. So the
+GPTQ model package constrains `llamacpp-engine <0`: ask for both and the solve refuses.
+
+```console
+$ conda install qwen2.5-7b-gptq llamacpp-engine
+LibMambaUnsatisfiableError:
+  package qwen2.5-7b-gptq-1.0.0-int4 has constraint llamacpp-engine <0
+```
+
+The naive path (`pip install` an engine, point it at the file) discovers this from a stack trace
+after the install "succeeded." conda discovers it in the solve.
+
+The same rule holds across modalities — `ggml → llama.cpp` is one invariant whether the GGUF is text,
+vision (`llama-mtmd-cli`), or TTS. ASR uses the sibling invariant `ggml-whisper → whisper.cpp`. None
+of this adds a resolver rule; the model just declares one more field, `task`, that tells the run verb
+the I/O shape *after* the solve has matched format, engine, and hardware.
+
+**Hardware → virtual packages (`__cuda`, `__gpu_mem`).** conda already introspects hardware as
+virtual packages. A CUDA-only engine depends on `__cuda`, so on a box without an NVIDIA GPU it's
+refused before install. Native conda has no *memory* virtual package, so the plugin adds one:
+`__gpu_mem` reports addressable VRAM (NVML on NVIDIA, Metal's `recommendedMaxWorkingSetSize` on Apple
+Silicon) as a solvable fact.
+
+Be honest about `__gpu_mem`: it's a coarse floor, not a fit model. Real headroom depends on quant,
+context length, and KV-cache size, none of which a single `>=N` captures. It reliably catches the
+gross mismatch ("40 GB-class stack on an 8 GB card"); it is not a right-sizing tool.
+
+### You pick the engine; the solver only refuses
+
+The tempting move is to let conda auto-select an engine per host (laptop → llama.cpp, GPU box →
+vLLM). That was built and then **removed**, because it's unsound: llama.cpp runs on GPUs too, so on
+capable hardware *both* builds are satisfiable and the solver's tiebreak is arbitrary — it would
+silently override an engine you chose deliberately.
+
+So format/engine is **named explicitly in the model** (`-gguf` → llama.cpp, `-gptq` → vLLM,
+`-mlx` → MLX, `-onnx` → ONNX). Hardware virtual packages do exactly one job: **refuse** a pick the
+machine can't run. They never *choose*. You get the engine you asked for, or a clear refusal, never a
+silent substitution.
+
+## 2. The pointer file
+
+A model install leaves exactly two kinds of thing on disk: the pointer, and (after first use) the
+weights. No daemon, no background process, no runtime state.
+
+```console
+$ cat $CONDA_PREFIX/share/conda-model/qwen2.5-0.5b/conda-model.json
+{
+  "model_id": "qwen2.5-0.5b",
+  "format": "gguf",
+  "quant": "Q4_K_M",
+  "engine": "llamacpp-engine",
+  "task": "text-generation",
+  "weights_path": ".../qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "source_url": "https://huggingface.co/.../q4_k_m.gguf",
+  "source_revision": "main",
+  "license": "apache-2.0"
+}
+```
+
+The package ships the pointer as ordinary content; the weights are **not** in the package. They
+materialize lazily on first use (or eagerly with `fetch`), stream into a content-addressed cache
+shared across environments, and hardlink into the env. Uninstall removes the pointer; the automatic
+GC reclaims cache blobs no environment references anymore.
+
+## 3. The run verb — orchestration, not inference
+
+conda-model does not reimplement inference. Generation is the engine's own binary (`llama-run`,
+`mlx_lm`, `whisper.cpp`, …). The one gap is that those binaries want a weights *path*, not a model
+*name*. `conda model run` closes exactly that gap:
+
+1. read the `conda-model.json` pointer for the named model,
+2. make sure the weights are present (lazy fetch if not),
+3. dispatch on the pointer's `engine`,
+4. hand off to that engine's binary with the resolved path.
+
+It loads in `base`, so it needs no `conda activate`. The verbs:
+
+| verb    | does                                                        |
+|---------|-------------------------------------------------------------|
+| `run`   | one-shot inference                                          |
+| `chat`  | interactive REPL (text-generation engines)                  |
+| `serve` | foreground OpenAI-compatible HTTP endpoint (text-gen only)  |
+| `list`  | installed model names (which differ from package names)     |
+| `info`  | pretty-print the pointer                                    |
+| `fetch` | prefetch + verify weights now (all installed, or named)     |
+| `search`| discover installable models in the configured channels     |
+
+`serve` is deliberately text-generation only — non-text tasks are runnable via `run` but give an
+honest "no serve path" message rather than a fake endpoint.
+
+**None of this is required to use a model.** `doc-summarizer` reads the same pointer and calls
+`llama-run` by absolute path on **stock conda, with no plugin** — the run verb is a convenience for
+running by name, not a dependency of the design.
+
+## Where the code lives, and the plugin/runtime split
+
+The dispatch logic lives in a conda-free package, `conda-model-runtime`
+(`runtime/conda_model_runtime/`), so it can't drift between conda and pixi:
+
+- `dispatch.py` — the single source of truth for engine → argv hand-off.
+- `ensure.py` — lazy, idempotent weight materialization (check-first).
+- `fetch.py` — streaming download + sha256 verify + atomic move.
+- `paths.py` — resolves the shared cache and env-local weight paths.
+- `cli.py` / `bin/conda-model` — the pixi-side front end, activation-independent.
+
+The plugin (`plugin/conda_model_plugin/`) layers conda integration on top via four hooks:
+
+- `conda_virtual_packages` → exports `__gpu_mem` (`gpu_mem.py`).
+- `conda_subcommands` → the `conda model` verb (`subcommand.py`, sharing `runtime`'s `dispatch`).
+- `conda_pre_transaction_actions` → live-progress weights prefetch (`announce.py` + `fetch.py`).
+- `conda_post_commands` → automatic cache GC after `remove`/`uninstall` (`gc.py`).
+
+Every engine package depends on `conda-model-runtime`, so the dispatch code is always importable
+whether or not the plugin is installed. That's what lets the exact same packages run under
+[pixi with no plugin](pixi.md).

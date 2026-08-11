@@ -1,9 +1,10 @@
 """conda-model POC plugin.
 
-Registers FOUR conda plugin hooks (plugin-only, NO core patch — see 03_conda_capability_audit.md):
+Registers FIVE conda plugin hooks (plugin-only, NO core patch — see 03_conda_capability_audit.md):
 
   * ``conda_virtual_packages``        -> ``__gpu_mem``   (custom VRAM virtual package; RESOLUTION)
-  * ``conda_pre_transaction_actions`` -> weights prefetch (live progress bar; UX/PERF)
+  * ``conda_post_solves``             -> VRAM gate       (ENFORCEMENT; refuse before the plan/confirm)
+  * ``conda_pre_transaction_actions`` -> weights prefetch (UX/PERF; live download bar before link)
   * ``conda_post_commands``           -> cache GC        (reclaim unreferenced weights; HYGIENE)
   * ``conda_subcommands``             -> ``conda model`` (stateless run/list/info; RUN DX)
 
@@ -24,6 +25,14 @@ As a base-loaded subcommand it needs no ``conda activate`` (unlike the activatio
 The one thing stock conda genuinely cannot do is express GPU memory as a solvable fact. That gap —
 and only that gap — is what the virtual-package hook closes. ``__gpu_mem`` is reported per platform:
 discrete VRAM via NVML on NVIDIA, Metal ``recommendedMaxWorkingSetSize`` on Apple Silicon (gpu_mem.py).
+
+The post-solve hook is the VRAM gate (ENFORCEMENT): it enforces a package's ``__gpu_mem >=N`` floor,
+which is declared in ``constrains`` (pixi/mamba-safe) but not yet honored by libmamba on virtual
+packages. It fires from ``conda_post_solves``, right after the solver produces the link diff and BEFORE
+conda prints the install plan or asks to confirm -- so a refusal aborts earlier than a pre-transaction
+verify() would, and (running during the solve) it also gates ``--dry-run``. Detected VRAM below a
+declared floor raises a ``CondaError`` that aborts the command; VRAM not reported (pixi/mamba/
+plugin-absent/no-GPU) proceeds. See vram_gate.py.
 
 The pre-transaction hook is scoped to UX/PERFORMANCE, not resolution: weights are materialized lazily
 on the RUN path by ``conda_model_runtime.ensure_weights`` (check-first, works under conda AND pixi), so
@@ -47,8 +56,9 @@ import os
 
 from conda import plugins
 from conda.core.path_actions import Action
+from conda.exceptions import CondaError
 
-from . import announce, fetch, gc, gpu_mem, search, subcommand  # noqa: F401  (search used via subcommand)
+from . import announce, fetch, gc, gpu_mem, search, subcommand, vram_gate  # noqa: F401  (search used via subcommand)
 
 
 @plugins.hookimpl
@@ -59,6 +69,29 @@ def conda_virtual_packages():
         # spec then becomes unsatisfiable and the solver refuses (honest failure).
         return
     yield plugins.CondaVirtualPackage(name="gpu_mem", version=version, build=None)
+
+
+def _vram_gate_post_solve(repodata_fn: str, unlink_precs, link_precs) -> None:
+    """Post-solve gate: refuse the install if a to-link model's ``__gpu_mem`` floor is unmet.
+
+    Enforces the ``__gpu_mem >=N`` floor a package declares in ``constrains`` -- which libmamba does
+    not yet honor on virtual packages (see vram_gate.py). The rule: detected VRAM below a declared
+    floor FAILS; VRAM not reported PROCEEDS. This runs from ``conda_post_solves``, immediately after the
+    solver produces the link/unlink diff and BEFORE conda prints the install plan or asks to confirm --
+    so a refusal aborts earlier than a pre-transaction verify() would (which fires at "Verifying
+    transaction", after the plan and the prompt). Because it runs during the solve, it also gates
+    ``--dry-run`` (pre-transaction actions are skipped under --dry-run). conda invokes post-solve hooks
+    with no try/except, so a raised ``CondaError`` propagates and aborts the command.
+
+    Fails OPEN: a bug in the gate must never wedge an otherwise-valid solve, so any unexpected error is
+    swallowed and the transaction proceeds (the declared floor is advisory, not safety-critical).
+    """
+    try:
+        message = vram_gate.check(link_precs)
+    except Exception:
+        return  # a gate bug must never wedge a solve -> fail open
+    if message:
+        raise CondaError(message)
 
 
 class PrefetchWeightsAction(Action):
@@ -109,6 +142,17 @@ class PrefetchWeightsAction(Action):
 
     def cleanup(self) -> None:
         pass
+
+
+@plugins.hookimpl
+def conda_post_solves():
+    # The VRAM gate runs at post-solve (not pre-transaction) so a refusal aborts before the install
+    # plan is printed and before the interactive confirm -- and so it also gates --dry-run. It reads
+    # the same resolved link_precs a pre-transaction action would; only the timing moved earlier.
+    yield plugins.types.CondaPostSolve(
+        name="conda-model-vram-gate",
+        action=_vram_gate_post_solve,
+    )
 
 
 @plugins.hookimpl
