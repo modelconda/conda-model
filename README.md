@@ -35,7 +35,7 @@ Anaconda-hosted **`anaconda-models`** channel where Anaconda hosts the weights e
 Build the demo channel once (writes `./channel`; installs nothing):
 
 ```bash
-python build_channel.py
+python scripts/build_channel.py
 ```
 
 > The commands below use `-c ./channel -c defaults`; a shipped product would say `-c model-forge`.
@@ -194,7 +194,7 @@ packages and managing dependencies.
 
 ## Status
 
-This is a POC; the solver enforcement is real and tested (`python test_poc.py` runs the assertions),
+This is a POC; the solver enforcement is real and tested (`python scripts/test_poc.py` runs the assertions),
 and live generation works on CPU/Metal. Two things to know precisely:
 
 - **Both hardware gates are live. `__cuda` presence is enforced by the stock solver; the `__gpu_mem`

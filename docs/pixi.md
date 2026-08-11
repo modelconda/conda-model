@@ -82,9 +82,23 @@ Order matters: the model transitively pulls `conda-model-runtime`, so removing t
 the `conda-model` tool that implements `gc`. (Or just `rm -rf <root>/conda-model-cache`.) Under conda
 this is automatic — the plugin's post-command hook reclaims after `conda remove`.
 
-## The demo workspace
+## Trying it against the demo channel
 
-`pixi/pixi.toml` in this repo is a ready-to-run workspace: channels `["../channel", "conda-forge"]`,
-the `model = "conda-model"` task alias, and a couple of models already listed as dependencies
-(`qwen2.5-0.5b-gguf`, `qwen2-vl-2b-gguf`). Run `python build_channel.py` first so `../channel` exists,
-then `pixi run model run qwen2.5-0.5b "What is conda?"` from inside `pixi/`.
+Run `python scripts/build_channel.py` first so `./channel` exists, then point a fresh workspace at
+it:
+
+```toml
+# pixi.toml
+[workspace]
+channels = ["./channel", "conda-forge"]
+platforms = ["osx-arm64"]   # your platform here
+
+[dependencies]
+"qwen2.5-0.5b-gguf" = "*"
+
+[tasks]
+model = "conda-model"
+```
+
+Then `pixi run model run qwen2.5-0.5b "What is conda?"` from the workspace directory (adjust the
+channel path if your `pixi.toml` lives elsewhere in the repo).
