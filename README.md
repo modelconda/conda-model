@@ -114,11 +114,32 @@ model = "conda-model"   # so `pixi run model <verb>` mirrors `conda model <verb>
 ```
 
 ```bash
+pixi search 'qwen*'                                          # discover models — see the note below
 pixi add qwen2.5-0.5b-gguf                                    # solve succeeds (floor is a no-op here)
+pixi run model fetch                                          # prefetch ALL installed models (CI) — see below
 pixi run model run   qwen2.5-0.5b "In one sentence, what is conda?"   # lazy-fetches, then generates
 pixi run model chat  qwen2.5-0.5b                             # interactive REPL
 pixi run model serve qwen2.5-0.5b --port 8080                # OpenAI-compatible endpoint
 ```
+
+**Prefetch in CI with `fetch`.** `run`/`chat`/`serve` materialize weights lazily on first use, which
+is wrong for CI: it puts a multi-GB download on the critical path of the first request and hides a
+broken/offline fetch until then. `conda model fetch` (`pixi run model fetch`) downloads + verifies
+weights **now**, as an explicit, cache-able step — bare it prefetches every installed model, or name
+specific ones (`pixi run model fetch qwen2.5-0.5b`). It reuses the same check-first materialization,
+so it's a no-op once weights are present, and it **exits non-zero if any fetch fails** so a CI stage
+fails loudly instead of deferring the failure to run time. Point the cache somewhere your CI caches
+between runs with `CONDA_MODEL_CACHE`.
+
+**Discovery is pixi-native.** There is intentionally no `conda-model search`: the run verbs
+(run/chat/serve/gc) are shared with the plugin, but discovery/introspection stays where each manager
+already does it. Use pixi's own `pixi search` — with two gotchas. **Quote the wildcard**
+(`pixi search 'qwen*'`), or your shell (zsh) tries to glob `qwen*` against local files and aborts
+before pixi runs; and pixi does **exact-name** matching, so the `*` is required for a broad search
+(bare `qwen` errors with "please use a wildcard"). `pixi search` shows one row per package at the
+latest version; `pixi search qwen2.5-0.5b-gguf` (exact name) lists every build, i.e. every quant.
+Run it inside the workspace (or pass `-c ./channel`) so the local channel is in scope. The plugin's
+`conda model search` adds a model-filtered, per-quant table view on the conda side.
 
 **GC under pixi is manual** (pixi runs no uninstall hook). Reclaim the shared weights cache with
 `pixi run model gc` — **run it *before* `pixi remove <model>`**: the model transitively pulls
