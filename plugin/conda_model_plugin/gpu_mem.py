@@ -1,7 +1,7 @@
 """Detect GPU-addressable working-set memory (GiB) for the ``__gpu_mem`` virtual package.
 
 ``__gpu_mem`` means "GPU-addressable working-set ceiling," reported honestly per platform (one
-virtual package, not a discrete-vs-unified split -- see BACKLOG.md, decided 2026-08-03):
+virtual package, not a discrete-vs-unified split -- see spec/BACKLOG.md, decided 2026-08-03):
   * Discrete NVIDIA: ``nvmlDeviceGetMemoryInfo().total`` (nominal VRAM).
   * Apple Silicon:   Metal ``recommendedMaxWorkingSetSize`` -- the OS's own conservative budget for
                      GPU work, already discounted for shared memory (~2/3-3/4 of RAM). NOT raw RAM,
@@ -10,7 +10,7 @@ Both are the same kind of number: a nominal GPU-usable ceiling. Platform capabil
 run here at all?) is gated separately by ``__cuda``/arch on the engine, so a truthful Mac memory
 number cannot permit anything whose engine can't run there.
 
-Encoding decision (06_poc_design.md §4): memory as an integer GiB version string; multi-GPU ->
+Encoding decision (spec/06_poc_design.md §4): memory as an integer GiB version string; multi-GPU ->
 max single-device. Returns ``None`` when no GPU memory is detectable, which makes the plugin skip
 exporting ``__gpu_mem`` entirely -> any ``>=N`` constraint is unsatisfiable -> solve-time refusal.
 

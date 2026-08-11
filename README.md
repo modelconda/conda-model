@@ -49,18 +49,23 @@ python build_channel.py
 The plugin adds the `__gpu_mem` gate and the `conda model` verb. It's a conda package in the channel,
 so it installs with plain `conda install` (no pip):
 
-```bash
-# 1. install the plugin into base
-conda install -n base -c ./channel -c defaults conda-model-plugin
+#### 1. Install the plugin into base
 
-# 2. a working env to install models into
+```bash
+conda install -n base -c ./channel -c defaults conda-model-plugin
+```
+
+#### 2. Create a working env to install models into
+
+```bash
 conda create -n ml -y python=3.13
 conda activate ml
-
-# 3. discover models in the channel
-conda model search qwen
 ```
-```text
+
+#### 3. Discover models in the channel
+
+```console
+$ conda model search qwen
 Searching channels: ./channel, defaults
 MODEL PACKAGE      VERSION  BUILD   ENGINE     VRAM   PLATFORMS                 LICENSE
 qwen2.5-0.5b-gguf  1.0.0    q4_k_m  llama.cpp  4 GB   osx-arm64,linux-64,...    apache-2.0
@@ -69,27 +74,29 @@ qwen2.5-7b-gguf    1.0.0    q4_k_m  llama.cpp  8 GB   osx-arm64,linux-64,...    
 qwen2.5-7b-gptq    1.0.0    int4    vLLM       16 GB  linux-64                  apache-2.0
 ```
 
-```bash
-# 4. install a model — the solver pulls a compatible engine + the real runtime in one solve
-conda install -c ./channel -c defaults qwen2.5-0.5b-gguf
-```
-```text
+#### 4. Install a model
+
+The solver pulls a compatible engine + the real runtime in one solve:
+
+```console
+$ conda install -c ./channel -c defaults qwen2.5-0.5b-gguf
 The following NEW packages will be INSTALLED:
   qwen2.5-0.5b-gguf  channel::qwen2.5-0.5b-gguf-1.0.0-q4_k_m
   llamacpp-engine    channel::llamacpp-engine-0.3.0
   llama.cpp          pkgs/main::llama.cpp-0.0.6188-cpu_accelerate_...
 ```
 
-```bash
-# 5. run it by name — weights fetch + verify on first use, then hand off to the engine
-conda model run qwen2.5-0.5b "In one sentence, what is conda?"
-```
-```text
+#### 5. Run it by name
+
+Weights fetch + verify on first use, then hand off to the engine:
+
+```console
+$ conda model run qwen2.5-0.5b "In one sentence, what is conda?"
 Conda is a package manager for Python that allows for the easy installation of
 packages and managing dependencies.
 ```
 
-Other verbs:
+#### Other verbs
 
 ```bash
 conda model list                            # installed model names
@@ -98,19 +105,20 @@ conda model serve qwen2.5-0.5b --port 8080  # OpenAI-compatible endpoint (text-g
 conda model info  qwen2.5-0.5b              # print the pointer
 conda model fetch                           # prefetch + verify all installed models (for CI)
 ```
-```text
+
+```console
 $ conda model list
 MODEL         FORMAT       ENGINE           WEIGHTS
 qwen2.5-0.5b  gguf Q4_K_M  llamacpp-engine  present
 ```
 
-**It won't install where it can't run.** A GPU-only model transitively requires a GPU; on a machine
-without one the install is refused at solve time, before anything lands:
+#### It won't install where it can't run
 
-```bash
-conda install -c ./channel -c defaults qwen2.5-7b-gptq   # GPTQ → vllm-engine → __cuda
-```
-```text
+A GPU-only model transitively requires a GPU; on a machine without one the install is refused at
+solve time, before anything lands (GPTQ → vllm-engine → `__cuda`):
+
+```console
+$ conda install -c ./channel -c defaults qwen2.5-7b-gptq
 LibMambaUnsatisfiableError: nothing provides __cuda >=12 needed by vllm-engine
 ```
 
@@ -126,9 +134,10 @@ conda activate ml
 
 conda search -c ./channel -c defaults 'qwen*'    # stock discovery
 conda install -c ./channel -c defaults qwen2.5-0.5b-gguf
-conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
 ```
-```text
+
+```console
+$ conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
 Conda is a package manager for Python that allows for the easy installation of
 packages and managing dependencies.
 ```
@@ -140,24 +149,29 @@ runs on stock conda: it reads the same pointer and calls the engine's binary dir
 
 ## Using pixi
 
-The same packages install under [pixi](https://pixi.sh) with no plugin. The conda-free `conda-model`
-CLI mirrors the verbs, so a one-line task alias reads the same:
+The same packages install under [pixi](https://pixi.sh) with no plugin. Adding a model pulls the
+conda-free `conda-model` CLI into the env, so every verb runs through `pixi run`:
+
+```bash
+pixi search 'qwen*'          # quote the wildcard; pixi matches exact names
+pixi add qwen2.5-0.5b-gguf
+```
+
+```console
+$ pixi run conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+Conda is a package manager for Python that allows for the easy installation of
+packages and managing dependencies.
+```
+
+Other verbs work the same way — `pixi run conda-model fetch` (prefetch for CI) and
+`pixi run conda-model gc` (reclaim the weights cache; run before `pixi remove`).
+
+For an experience closer to the plugin's `conda model <verb>`, add a one-line task alias:
 
 ```toml
 # pixi.toml
-[dependencies]
-"qwen2.5-0.5b-gguf" = "*"
-
 [tasks]
 model = "conda-model"   # `pixi run model <verb>` mirrors `conda model <verb>`
-```
-
-```bash
-pixi search 'qwen*'                                # quote the wildcard; pixi matches exact names
-pixi add qwen2.5-0.5b-gguf
-pixi run model run qwen2.5-0.5b "What is conda?"   # lazy-fetches + verifies, then generates
-pixi run model fetch                               # prefetch for CI
-pixi run model gc                                  # reclaim the weights cache (run before `pixi remove`)
 ```
 
 Discovery stays pixi-native (`pixi search`), and cache GC is manual because pixi runs no uninstall
@@ -170,7 +184,12 @@ plugin verb is conda-specific, but the conda-free `conda-model` CLI works the sa
 
 ```bash
 mamba install -c ./channel -c defaults qwen2.5-0.5b-gguf
-conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+```
+
+```console
+$ conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+Conda is a package manager for Python that allows for the easy installation of
+packages and managing dependencies.
 ```
 
 ## Status
@@ -213,5 +232,5 @@ and live generation works on CPU/Metal. Two things to know precisely:
 - **[docs/how-it-works.md](docs/how-it-works.md)** — the reference pointer, the solver matching, and the run handoff.
 - **[docs/pixi.md](docs/pixi.md)** — running the same packages under pixi and mamba, with no plugin.
 
-The numbered files (`01_*`–`11_*`, `BACKLOG.md`) are the original research, design, and evaluation
-notes kept for the record; the docs above are the readable summary.
+The numbered files in [spec/](spec/) (`01_*`–`11_*`, `BACKLOG.md`) are the original research,
+design, and evaluation notes kept for the record; the docs above are the readable summary.
