@@ -52,6 +52,7 @@ knowledge) and idempotent, so it also backstops any pre-unlink that did not run.
 
 from __future__ import annotations
 
+import logging
 import os
 
 from conda import plugins
@@ -59,6 +60,8 @@ from conda.core.path_actions import Action
 from conda.exceptions import CondaError
 
 from . import announce, fetch, gc, gpu_mem, search, subcommand, vram_gate  # noqa: F401  (search used via subcommand)
+
+log = logging.getLogger(__name__)
 
 
 @plugins.hookimpl
@@ -84,12 +87,19 @@ def _vram_gate_post_solve(repodata_fn: str, unlink_precs, link_precs) -> None:
     with no try/except, so a raised ``CondaError`` propagates and aborts the command.
 
     Fails OPEN: a bug in the gate must never wedge an otherwise-valid solve, so any unexpected error is
-    swallowed and the transaction proceeds (the declared floor is advisory, not safety-critical).
+    swallowed and the transaction proceeds (the declared floor is advisory, not safety-critical) — but
+    it is LOGGED, so "gate crashed" is distinguishable from "gate ran and passed".
+
+    Only packages NEW to the env are gated: names also present in ``unlink_precs`` are re-links of
+    already-installed packages (update/env surgery) and pass through, so an env that legitimately
+    contains an over-floor model is not wedged for every later unrelated transaction.
     """
     try:
-        message = vram_gate.check(link_precs)
+        message = vram_gate.check(link_precs, unlink_precs)
     except Exception:
-        return  # a gate bug must never wedge a solve -> fail open
+        # A gate bug must never wedge a solve -> fail open, but leave a trace.
+        log.warning("conda-model: VRAM gate check failed; proceeding without it", exc_info=True)
+        return
     if message:
         raise CondaError(message)
 
