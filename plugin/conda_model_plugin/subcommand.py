@@ -2,7 +2,7 @@
 
 This is NOT the install/resolve subcommand that was deleted on 2026-08-01 (that one did hardware-aware
 engine selection, which turned out to be expressible declaratively via multi-build packages -- see
-BACKLOG.md / 09_why_conda_model.md). This is the one piece those docs explicitly left open: a
+spec/BACKLOG.md / spec/09_why_conda_model.md). This is the one piece those docs explicitly left open: a
 stateless helper for *running* an already-installed model, plus two read-only introspection verbs.
 
   conda model search [term]              discover INSTALLABLE models in the configured channels
@@ -432,7 +432,7 @@ def _cmd_serve(prefix: str, model: str, host: str, port: str, api_key: str | Non
 
     Same resolve->dispatch->hand-off shape as `run`, but the target binary is the engine's own
     server (`llama-server` / `mlx_lm.server`) instead of its one-shot generate CLI. This crosses the
-    former "no inference-server lifecycle" scope line on purpose (see 09_why_conda_model.md): the
+    former "no inference-server lifecycle" scope line on purpose (see spec/09_why_conda_model.md): the
     endpoint is the standard way to wire a local model into an app/SDK, and both engines already ship
     the server, so it stays a thin hand-off -- we run it in the foreground (Ctrl-C stops it) and
     manage no daemon or persistent state ourselves.

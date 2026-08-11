@@ -1,6 +1,6 @@
 """conda-model POC plugin.
 
-Registers FIVE conda plugin hooks (plugin-only, NO core patch — see 03_conda_capability_audit.md):
+Registers FIVE conda plugin hooks (plugin-only, NO core patch — see spec/03_conda_capability_audit.md):
 
   * ``conda_virtual_packages``        -> ``__gpu_mem``   (custom VRAM virtual package; RESOLUTION)
   * ``conda_post_solves``             -> VRAM gate       (ENFORCEMENT; refuse before the plan/confirm)
@@ -16,7 +16,7 @@ expressible declaratively via standard multi-build packages (ship two builds of 
 different constraints; the solver picks the satisfiable one).
 
 The ``conda model`` subcommand that DOES exist is the stateless run/introspect DX verb (subcommand.py)
-that BACKLOG.md / 09_why_conda_model.md left open: ``run`` reads the ``conda-model.json`` handoff
+that spec/BACKLOG.md / spec/09_why_conda_model.md left open: ``run`` reads the ``conda-model.json`` handoff
 pointer, resolves a model NAME -> weights path (materializing weights lazily via
 ``conda_model_runtime.ensure_weights``), dispatches on the pointer's ``engine``, and hands off to the
 engine's own binary (``llama-run``) — no reimplemented inference, no install/resolve path.
