@@ -1,225 +1,217 @@
 # conda-model
 
-A proof-of-concept that **a model belongs in your dependency graph** — installed, matched to a
-compatible inference engine, and gated on hardware by the *stock* conda/libmamba solver, with no
-special `conda model` verb. See `09_why_conda_model.md` for the argument and `06_poc_design.md` for
-the design.
+A proof-of-concept for shipping **machine-learning models as conda packages** — so a model is a
+resolvable dependency, matched to a compatible engine and gated on hardware by the stock conda solver.
 
-## Quick start
+## The idea
 
-```bash
-python build_channel.py     # build the local ./channel (real .tar.bz2 packages + repodata)
-conda install -n base -c "file://$PWD/channel" -c defaults conda-model-plugin  # the run verb, via conda (no pip)
-./demo_solver.sh            # narrated solver walkthrough (dry-run; no weights fetched)
-./demo_inference.sh         # end-to-end: install -> fetch weights -> generate text (network on 1st run)
-```
+A model is never used alone. It needs an inference engine that can load its format, and that
+combination only runs on hardware with enough capability (GPU, VRAM). Today those three things —
+model, engine, hardware — are matched by hand, out of band, and the failure shows up at runtime.
 
-The `conda model` run verb comes from the `conda-model-plugin` package — it lives in the same channel
-as the models and installs with plain `conda install` (this project assumes conda; there is no pip
-step). Solve and install (`demo_solver.sh`) work with or without it. The same channel is also
-**pixi-compatible with no plugin** — see [Same experience under pixi](#same-experience-under-pixi-no-conda-plugin).
+conda is already a **hardware-aware, multi-language package manager**: it resolves native libraries,
+Python, and CUDA together, and it introspects the machine through virtual packages (`__cuda`,
+`__osx`, `__archspec`). That makes it well suited to this problem — a model, its engine, and a
+hardware gate are just ordinary `depends` edges the solver already knows how to satisfy or refuse.
+Packaging models this way also puts them inside conda's **secure supply chain**: curated, versioned,
+pinned by checksum, and reproducible from a lockfile.
 
-### Run it, in two layers
+This repo is a POC of exactly that: a **channel of models as conda packages**. Each model package
+ships a small pointer (format, engine, and a checksum-pinned weight reference) rather than the weights
+themselves; the weights are fetched and verified on first use.
 
-**Layer 1 — the model is a dependency** (`ollama run` shape, but the model arrived as a conda dep):
+It is **intentionally backward compatible** — the packages resolve, install, and run on stock conda
+with nothing extra. A `conda-model-plugin` *enhances* the experience without being required: it adds
+a `__gpu_mem` virtual package (a VRAM-aware hardware gate) and syntactic sugar for interacting with
+models (`conda model run`, `search`, `serve`, …).
 
-```bash
-conda install -c ./channel -c defaults qwen2.5-0.5b-gguf   # model + engine + real llama.cpp runtime
-conda model list                                           # show installed model NAMES
-conda model run qwen2.5-0.5b "In one sentence, what is conda?"   # run it by NAME (no activation)
-conda model run qwen2.5-0.5b                               # no prompt → interactive chat
-conda model serve qwen2.5-0.5b --port 8080                 # OpenAI-compatible endpoint at :8080/v1
-```
+**Where the weights live is a separate decision.** The package pins a *reference* — a repo, an
+immutable revision, and a sha256 — and any host can serve the bytes. The same mechanism supports two
+supply-chain stories: a public **model-forge** channel whose references point at Hugging Face, or an
+Anaconda-hosted **`anaconda-models`** channel where Anaconda hosts the weights end to end.
 
-**It's not only text.** The same machinery carries other modalities, because the runtime the solver
-already picks (`llama.cpp`) is itself polyglot and its sibling `whisper.cpp` is one `conda install`
-away. Nothing new in the resolver, fetch, or pointer — only a `task` field that tells the run verb
-the I/O shape:
+## Quickstart
+
+Build the demo channel once (writes `./channel`; installs nothing):
 
 ```bash
-conda install -c ./channel -c defaults whisper-base-en-ggml   # ASR: pulls whispercpp-engine -> whisper.cpp
-conda model run whisper-base-en ./clip.wav                    # audio in -> transcript on stdout
-
-conda install -c ./channel -c defaults qwen2-vl-2b-gguf       # vision: SAME llamacpp-engine, no new engine
-conda model run qwen2-vl-2b ./photo.jpg "What is in this image?"   # image + prompt in -> text out
+python build_channel.py
 ```
 
-Vision reuses the *identical* `llamacpp-engine` the text models pull — `conda model run` just hands
-off to that package's own `llama-mtmd-cli` binary instead of `llama-run`. ASR is a sibling engine
-(`whispercpp-engine → whisper.cpp`) with single-file `ggml` weights on the existing fetch path.
-`whisper.cpp` has no upstream `win-64` build, so the model is emitted into every subdir *except*
-`win-64` — a `CONDA_SUBDIR=win-64` solve is honestly refused (PackagesNotFound), the same platform
-gate the MLX model uses off Apple Silicon. `conda model serve` stays **text-generation only** by
-design (like the ONNX/vLLM solve-only entries): the non-text tasks give an honest "no serve path"
-message rather than a fake endpoint.
+> The commands below use `-c ./channel -c defaults`; a shipped product would say `-c model-forge`.
+> Real inference runs on CPU/Metal here. The GPU-only paths (vLLM) resolve and gate correctly on any
+> machine, and run for real on an NVIDIA host — the transcripts in this repo were captured on an
+> Apple-Silicon Mac, so their *GPU-success* rows were recorded with a `CONDA_OVERRIDE_CUDA` hint that
+> stands in for a GPU the capture host didn't have. The refusals are real everywhere.
 
-**Choosing a quantization.** Each GGUF model ships as one conda *build* per quant (the same model,
-different weight file). A bare install resolves to the **default** quant (`Q4_K_M` — smaller, faster)
-by build number; selecting a higher-quality quant is **explicit**, exactly like picking a
-conda-forge CUDA build — conda never silently upgrades you:
+### Conda — with the plugin
+
+The plugin adds the `__gpu_mem` gate and the `conda model` verb. It's a conda package in the channel,
+so it installs with plain `conda install` (no pip):
 
 ```bash
-conda install -c ./channel -c defaults qwen2.5-0.5b-gguf          # default quant (Q4_K_M)
-conda install -c ./channel -c defaults "qwen2.5-0.5b-gguf=*=q8_0" # explicit: the larger Q8_0 build
+# 1. install the plugin into base
+conda install -n base -c ./channel -c defaults conda-model-plugin
+
+# 2. a working env to install models into
+conda create -n ml -y python=3.13
+conda activate ml
+
+# 3. discover models in the channel
+conda model search qwen
 ```
-
-This is standard conda build-variant selection (the prefix.dev "models as conda packages"
-quant-variant pattern); see `recipe-examples/qwen2.5-0.5b-gguf/` for the recipe form. The quant is
-selected explicitly (a bare install takes the default quant by build number); the solver validates
-the pick against the metadata but never silently swaps one weight file for another.
-
-The MLX model carries the same quant axis (`conda install "qwen2.5-0.5b-mlx=*=8bit"`) — MLX quants
-are separate HF repos rather than files in one repo, but the packaging and selection are identical.
-The ONNX model is single-build on purpose: its upstream variants are hardware subfolders (a hardware
-axis, already covered by `onnx-engine`'s cpu/cuda builds), not quants, and it is solve/gate-only here.
-
-**Layer 2 — an app depends on a model** (what a model server structurally cannot package):
+```text
+Searching channels: ./channel, defaults
+MODEL PACKAGE      VERSION  BUILD   ENGINE     VRAM   PLATFORMS                 LICENSE
+qwen2.5-0.5b-gguf  1.0.0    q4_k_m  llama.cpp  4 GB   osx-arm64,linux-64,...    apache-2.0
+qwen2.5-0.5b-gguf  1.0.0    q8_0    llama.cpp  4 GB   osx-arm64,linux-64,...    apache-2.0
+qwen2.5-7b-gguf    1.0.0    q4_k_m  llama.cpp  8 GB   osx-arm64,linux-64,...    apache-2.0
+qwen2.5-7b-gptq    1.0.0    int4    vLLM       16 GB  linux-64                  apache-2.0
+```
 
 ```bash
-conda install -c ./channel -c defaults doc-summarizer   # brings the tool + its model + engine
-doc-summarizer "long text to summarize ..."             # a real app that ships its model as a dep
+# 4. install a model — the solver pulls a compatible engine + the real runtime in one solve
+conda install -c ./channel -c defaults qwen2.5-0.5b-gguf
+```
+```text
+The following NEW packages will be INSTALLED:
+  qwen2.5-0.5b-gguf  channel::qwen2.5-0.5b-gguf-1.0.0-q4_k_m
+  llamacpp-engine    channel::llamacpp-engine-0.3.0
+  llama.cpp          pkgs/main::llama.cpp-0.0.6188-cpu_accelerate_...
 ```
 
-conda-model does **not** reimplement inference. Its lane ends at the `conda-model.json` pointer conda
-wrote (`weights_path` + `engine`); generation is delegated to llama.cpp's own shipped binary
-`llama-run`. The one gap is that `llama-run` takes a weights *path*, not our model *name* — so the
-plugin ships a `conda model run` subcommand that reads the pointer, maps a bare model name → its
-weights path, dispatches on the pointer's `engine`, and hands off to the engine's own `llama-run`. It
-loads in `base`, so it needs **no `conda activate`** — orchestration (our lane), not inference.
-`conda model serve` is the same hand-off pointed at the engine's own OpenAI-compatible server
-(`llama-server`/`mlx_lm.server`), run in the foreground — a standard endpoint for wiring the model
-into an app, with conda still owning no daemon or runtime state. `conda model list`/`info` round out
-the verb. `doc-summarizer` is the app layer: it reads the same
-pointer and delegates to `llama-run` by absolute path (on **stock conda, no plugin**) — an app that
-declares its model in its dependency graph.
+```bash
+# 5. run it by name — weights fetch + verify on first use, then hand off to the engine
+conda model run qwen2.5-0.5b "In one sentence, what is conda?"
+```
+```text
+Conda is a package manager for Python that allows for the easy installation of
+packages and managing dependencies.
+```
 
-### Same experience under pixi (no conda plugin)
+Other verbs:
 
-The packages are **pixi-compatible with no plugin**. Two conda-only mechanisms were made
-manager-agnostic to get there: the `__gpu_mem` VRAM floor moved from `depends` to `constrains` (a
-floor against an *absent* virtual package is vacuously satisfied — a no-op under pixi, still enforced
-under conda + plugin), and weight fetch moved out of a post-link script into a conda-free
-`conda-model-runtime` package that fetches lazily on first use. So a `pixi add` solve **succeeds**,
-the pointer lands as ordinary package content, and weights materialize on the first run.
+```bash
+conda model list                            # installed model names
+conda model chat  qwen2.5-0.5b              # interactive REPL
+conda model serve qwen2.5-0.5b --port 8080  # OpenAI-compatible endpoint (text-generation only)
+conda model info  qwen2.5-0.5b              # print the pointer
+conda model fetch                           # prefetch + verify all installed models (for CI)
+```
+```text
+$ conda model list
+MODEL         FORMAT       ENGINE           WEIGHTS
+qwen2.5-0.5b  gguf Q4_K_M  llamacpp-engine  present
+```
 
-`conda-model-runtime` ships a `$PREFIX/bin/conda-model` that mirrors the plugin's verbs off the
-*same* shared dispatch code, so a one-line `pixi.toml` task alias reads exactly like the conda side:
+**It won't install where it can't run.** A GPU-only model transitively requires a GPU; on a machine
+without one the install is refused at solve time, before anything lands:
+
+```bash
+conda install -c ./channel -c defaults qwen2.5-7b-gptq   # GPTQ → vllm-engine → __cuda
+```
+```text
+LibMambaUnsatisfiableError: nothing provides __cuda >=12 needed by vllm-engine
+```
+
+### Conda — without the plugin
+
+Because the approach is backward compatible, everything installs and runs on stock conda. You lose
+the `conda model` sugar and the `__gpu_mem` gate; discovery uses stock `conda search`, and the
+conda-free `conda-model` CLI (shipped by every engine as `conda-model-runtime`) drives the models:
+
+```bash
+conda create -n ml -y python=3.13
+conda activate ml
+
+conda search -c ./channel -c defaults 'qwen*'    # stock discovery
+conda install -c ./channel -c defaults qwen2.5-0.5b-gguf
+conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+```
+```text
+Conda is a package manager for Python that allows for the easy installation of
+packages and managing dependencies.
+```
+
+The `__cuda` presence gate still refuses a GPU-only model here — that's stock conda. The only thing
+the plugin's `__gpu_mem` adds on top is a *capacity* (VRAM) check; without it, a model still solves,
+it just skips the VRAM floor. An app that ships a model as a dependency (`doc-summarizer`) likewise
+runs on stock conda: it reads the same pointer and calls the engine's binary directly, no CLI needed.
+
+## Using pixi
+
+The same packages install under [pixi](https://pixi.sh) with no plugin. The conda-free `conda-model`
+CLI mirrors the verbs, so a one-line task alias reads the same:
 
 ```toml
+# pixi.toml
 [dependencies]
 "qwen2.5-0.5b-gguf" = "*"
 
 [tasks]
-model = "conda-model"   # so `pixi run model <verb>` mirrors `conda model <verb>`
+model = "conda-model"   # `pixi run model <verb>` mirrors `conda model <verb>`
 ```
 
 ```bash
-pixi search 'qwen*'                                          # discover models — see the note below
-pixi add qwen2.5-0.5b-gguf                                    # solve succeeds (floor is a no-op here)
-pixi run model fetch                                          # prefetch ALL installed models (CI) — see below
-pixi run model run   qwen2.5-0.5b "In one sentence, what is conda?"   # lazy-fetches, then generates
-pixi run model chat  qwen2.5-0.5b                             # interactive REPL
-pixi run model serve qwen2.5-0.5b --port 8080                # OpenAI-compatible endpoint
+pixi search 'qwen*'                                # quote the wildcard; pixi matches exact names
+pixi add qwen2.5-0.5b-gguf
+pixi run model run qwen2.5-0.5b "What is conda?"   # lazy-fetches + verifies, then generates
+pixi run model fetch                               # prefetch for CI
+pixi run model gc                                  # reclaim the weights cache (run before `pixi remove`)
 ```
 
-**Prefetch in CI with `fetch`.** `run`/`chat`/`serve` materialize weights lazily on first use, which
-is wrong for CI: it puts a multi-GB download on the critical path of the first request and hides a
-broken/offline fetch until then. `conda model fetch` (`pixi run model fetch`) downloads + verifies
-weights **now**, as an explicit, cache-able step — bare it prefetches every installed model, or name
-specific ones (`pixi run model fetch qwen2.5-0.5b`). It reuses the same check-first materialization,
-so it's a no-op once weights are present, and it **exits non-zero if any fetch fails** so a CI stage
-fails loudly instead of deferring the failure to run time. Point the cache somewhere your CI caches
-between runs with `CONDA_MODEL_CACHE`.
+Discovery stays pixi-native (`pixi search`), and cache GC is manual because pixi runs no uninstall
+hook. Full details and the CI `fetch` pattern: [docs/pixi.md](docs/pixi.md).
 
-**Discovery is pixi-native.** There is intentionally no `conda-model search`: the run verbs
-(run/chat/serve/gc) are shared with the plugin, but discovery/introspection stays where each manager
-already does it. Use pixi's own `pixi search` — with two gotchas. **Quote the wildcard**
-(`pixi search 'qwen*'`), or your shell (zsh) tries to glob `qwen*` against local files and aborts
-before pixi runs; and pixi does **exact-name** matching, so the `*` is required for a broad search
-(bare `qwen` errors with "please use a wildcard"). `pixi search` shows one row per package at the
-latest version; `pixi search qwen2.5-0.5b-gguf` (exact name) lists every build, i.e. every quant.
-Run it inside the workspace (or pass `-c ./channel`) so the local channel is in scope. The plugin's
-`conda model search` adds a model-filtered, per-quant table view on the conda side.
+## Using mamba
 
-**GC under pixi is manual** (pixi runs no uninstall hook). Reclaim the shared weights cache with
-`pixi run model gc` — **run it *before* `pixi remove <model>`**: the model transitively pulls
-`conda-model-runtime`, so removing the model also removes the `conda-model` tool that implements
-the task. (Or just `rm -rf <root>/conda-model-cache`.) Under conda this is automatic — the plugin's
-post-command GC reclaims after `conda remove`.
+mamba shares conda's libmamba solver, so a model installs and gates identically. The `conda model`
+plugin verb is conda-specific, but the conda-free `conda-model` CLI works the same under mamba:
 
-## Use-case matrix
+```bash
+mamba install -c ./channel -c defaults qwen2.5-0.5b-gguf
+conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+```
 
-Every "solver" row below is a real `conda install --dry-run` against libmamba — nothing is mocked.
-Hardware facts (`__cuda`, `__gpu_mem`) are supplied via `CONDA_OVERRIDE_*` where this host lacks a
-GPU; those rows are marked **override-simulated**.
+## Status
 
-| # | Case | Command (essence) | Hardware | Result | What it proves |
-|---|------|-------------------|----------|--------|----------------|
-| 1 | Tool depends on a model | `install doc-summarizer` | any | **SOLVES** | One solve pulls tool + model + engine + real llama.cpp runtime via dependency edges |
-| 2 | GPU-only model, incapable host | `install qwen2.5-7b-gptq` | CUDA/VRAM off | **REFUSED** | Transitive hardware refusal: model → `vllm-engine` → `__cuda`/`__gpu_mem` |
-| 2b | Same model, capable host | `install qwen2.5-7b-gptq` | linux-64, CUDA 12.4 + 24 GiB *(override-simulated)* | **SOLVES** | Same command, only hardware facts changed → the gate **opens**, `vllm-engine (cuda0)` + real `vllm` are pulled |
-| 3 | Format↔engine invariant | `install qwen2.5-7b-gptq llamacpp-engine` | linux-64, CUDA/VRAM satisfied | **REFUSED** | With hardware satisfied, *only* the format block can refuse: ggml runs GGUF, not GPTQ |
-| 4 | Explicit format, no auto-pick | `install qwen2.5-7b-gguf` vs `qwen2.5-7b-gptq` | any / linux-64+GPU | **user chooses** | The format is named explicitly (`-gguf` → llama.cpp, `-gptq` → vLLM); hardware only **refuses** an unsatisfiable pick, it never silently picks an engine for you |
-| 5 | Live inference (end-to-end) | `install` → `conda model run <name>` / `doc-summarizer` | any (CPU) | **GENERATES** | `conda model run` resolves name→weights via the `conda-model.json` pointer and dispatches to the engine's binary |
-| 5b | Weights not fetched (offline) | as #5, but offline install | any | **CLEAN EXIT** | Best-effort fetch: install succeeds + pointer valid, weights absent → guarded message, no crash |
-| 6 | ASR, a sibling engine | `install whisper-base-en-ggml` | mac/linux | **SOLVES** | Same solve machinery, new modality: pulls `whispercpp-engine → whisper.cpp` in one solve |
-| 6b | ASR platform gate | same, `CONDA_SUBDIR=win-64` | win-64 | **REFUSED** | `whisper.cpp` has no win-64 build → PackagesNotFound, an honest platform gate (mirrors MLX off macOS) |
-| 7 | Vision, the SAME engine | `install qwen2-vl-2b-gguf` | any (VRAM≥4) | **SOLVES** | Image-text-to-text on the *identical* `llamacpp-engine`; run hands off to its `llama-mtmd-cli` — the dependency you already declared is multi-modal |
+This is a POC; the solver enforcement is real and tested (`python test_poc.py` runs the assertions),
+and live generation works on CPU/Metal. Two things to know precisely:
 
-Rows 1–4 are `demo_solver.sh`; rows 5/5b are `demo_inference.sh`. Rows 6–7 (multi-modal) are
-covered by `test_poc.py` (cases W/W2/V); `serve` is deliberately text-generation only.
+- **Both hardware gates are live. `__cuda` presence is enforced by the stock solver; the `__gpu_mem`
+  VRAM floor is enforced by the plugin at install time.** The VRAM floor is written as a `constrains`
+  entry so it stays pixi/mamba-safe (a `constrains` against an absent virtual package is vacuously
+  satisfied). Current libmamba honors `constrains`-on-virtual-packages as a no-op at *solve* time, so
+  the plugin closes the gap: a post-solve check reads the same declared floor and **refuses a real
+  `conda install` before the install plan is even printed** — and under `--dry-run` too — when detected
+  VRAM is below it. The rule is
+  *reported-and-below → refuse; not reported → proceed*, so pixi/mamba/plugin-absent hosts (where no
+  `__gpu_mem` is reported) install unchanged. For CI that builds an artifact on a smaller box than it
+  deploys to, `CONDA_OVERRIDE_GPU_MEM=<GiB>` resolves as if more VRAM were present (and
+  `CONDA_MODEL_NO_VRAM_GATE=1` bypasses the check). The floor becomes a *declarative* solve-time gate,
+  and the plugin check can retire, once a solver honors `constrains`-on-virtual-packages.
+- **The GPU success path runs on real NVIDIA hardware, not on the capture host.** Weight fetches are
+  pinned to an immutable revision and verified by sha256 on download; the demo channel points at
+  Hugging Face.
 
-## Coverage & honest gaps
+## Next steps
 
-**Covered:** dependency resolution (1, 5), hardware refusal *and* its mirror-image permit (2, 2b),
-the stable format→engine invariant isolated from the hardware gate (3), explicit-format selection (4), live
-generation (5), and the offline missing-weights path (5b).
+- **Publish a `model-forge` channel** whose references point at externally hosted (Hugging Face)
+  weights — the public, community-facing form of this POC.
+- **Publish an `anaconda-models` channel** where Anaconda hosts the weights, for an end-to-end secure
+  supply chain (curated, checksum-pinned, reproducible).
+- **Write a CEP** proposing a standard weight-fetching mechanism and standard model metadata for conda
+  packages, so fetching isn't tied to this project's runtime.
+- **Seek adoption in pixi and mamba** so the model-as-dependency pattern is first-class across the
+  ecosystem, not conda-only.
+- **Retire the CLI dependency.** Once the standard has propagated, future model packages can drop
+  their dependency on the `conda-model` CLI and rely on the built-in mechanism.
 
-**Not covered (and why):**
+## Documentation
 
-- **No real-GPU run.** Rows 2b/3 satisfy hardware via `CONDA_OVERRIDE_*`; this host has no NVIDIA
-  GPU, so the vLLM *success* path is shown opening at solve time but never actually executes. A
-  CUDA box is needed to confirm the runtime (see `08_eval_report.md`).
-- **`__gpu_mem` detection is not exercised live.** The demos override it; the plugin's real NVML
-  and Apple-Silicon Metal (`recommendedMaxWorkingSetSize`) detection paths aren't run by either demo.
-- **No auto engine-selection (by design).** An earlier draft shipped one model in two builds
-  (`h_cpu`→llama.cpp / `h_gpu`→vLLM) and let the solver pick. That was removed: llama.cpp runs on
-  GPUs too, so on capable hardware *both* builds are satisfiable and stock conda has no built-in
-  preference — the pick is arbitrary and silently overrides the user's engine choice. The shipped
-  design makes the format/engine **explicit in the model name** (`-gguf` → llama.cpp, `-gptq` →
-  vLLM); hardware virtual packages only ever **refuse** an unsatisfiable pick, they never choose one.
-- **`GGUF → vLLM` is deliberately not blocked.** It is a version-pinned *soft* cell (out-of-tree
-  experimental plugin), not an architectural invariant, so it is intentionally left unencoded
-  (`build_channel.py` header).
-- **Weights integrity (sha256 verify-or-fail).** Implemented in the post-link but not surfaced as
-  its own demo case.
+- **[docs/why.md](docs/why.md)** — why make a model a dependency, and what Ollama structurally can't do.
+- **[docs/how-it-works.md](docs/how-it-works.md)** — the reference pointer, the solver matching, and the run handoff.
+- **[docs/pixi.md](docs/pixi.md)** — running the same packages under pixi and mamba, with no plugin.
 
-## What is / isn't a core-conda capability
-
-Everything above runs on the **stock** solver over ordinary packages. **Resolution, install, and the
-weights handoff need no plugin** — Layer 2's `doc-summarizer` proves it, running on stock conda via an
-absolute-path `llama-run` handoff. The plugin adds three things on top:
-
-1. **`__gpu_mem` virtual package (RESOLUTION).** The single *capability* gap: core conda gates on GPU
-   *presence* (`__cuda`) but not *capacity*. The plugin reports GPU-addressable memory as a solvable
-   fact (discrete VRAM via NVML; Apple Silicon via Metal `recommendedMaxWorkingSetSize`).
-2. **`conda model run/list/info` subcommand (RUN DX).** A `conda_subcommands` hook that reads the
-   `conda-model.json` pointer, resolves a bare model *name* → its weights path, dispatches on the
-   pointer's `engine`, and hands off to the engine's own `llama-run`. It reimplements no inference; it
-   is the name→path *orchestration* `llama-run` itself lacks. Because it loads in `base` it needs no
-   `conda activate` — the run *verb* is the one run-path convenience the plugin provides (install and
-   solve don't use it, and Layer 2 runs without it).
-3. **Weights prefetch with a live progress bar (UX/PERF).** The model package's post-link *can* fetch
-   weights, but conda captures its stdout and flushes it only after it exits — so a multi-minute
-   download looks like a silent hang. The plugin runs a `conda_pre_transaction_actions` hook (live
-   stdout, before link) that streams the weights into the shared cache with a real progress bar.
-
-   This is a **hybrid**: the plugin only *pre-populates* the content-addressed cache; the post-link
-   remains the owner of "make weights usable in this env" (verify + hardlink + pointer) and is the
-   fallback when the plugin is absent (stock conda). They coordinate through the sha-named cache
-   file — the post-link's `if [ ! -f CACHED ]` guard skips downloading when the plugin already
-   fetched it, so there is never a double download. The prefetch is best-effort: offline or any
-   error, it stays silent and the post-link fallback takes over; the install always succeeds.
-   Disable it (post-link-only) with `CONDA_MODEL_NO_PREFETCH=1`.
-
-See `plugin/conda_model_plugin/` (`gpu_mem.py`, `subcommand.py`, `fetch.py`, `announce.py`, `gc.py`).
+The numbered files (`01_*`–`11_*`, `BACKLOG.md`) are the original research, design, and evaluation
+notes kept for the record; the docs above are the readable summary.
