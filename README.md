@@ -18,7 +18,11 @@ pinned by checksum, and reproducible from a lockfile.
 
 This repo is a POC of exactly that: a **channel of models as conda packages**. Each model package
 ships a small pointer (format, engine, and a checksum-pinned weight reference) rather than the weights
-themselves; the weights are fetched and verified on first use.
+themselves; the weights are fetched and verified on first use. The channel spans five engines, a
+roster of models across five vendors and four modalities (text, speech, vision, embedding), and
+consumer apps that ship a model as a dependency — including **`notes-qa`**, a RAG tool that resolves
+two models, a vector store, and a PDF parser in one solve. The full list, with what each package is
+there to demonstrate, is the [package catalog](docs/packages.md).
 
 It is **intentionally backward compatible** — the packages resolve, install, and run on stock conda
 with nothing extra. A `conda-model-plugin` *enhances* the experience without being required: it adds
@@ -228,6 +232,7 @@ and live generation works on CPU/Metal. Two things to know precisely:
 
 ## Documentation
 
+- **[docs/packages.md](docs/packages.md)** — the package catalog: every engine, model, and consumer app in the channel, and what each demonstrates.
 - **[docs/why.md](docs/why.md)** — why make a model a dependency, and what Ollama structurally can't do.
 - **[docs/how-it-works.md](docs/how-it-works.md)** — the reference pointer, the solver matching, and the run handoff.
 - **[docs/pixi.md](docs/pixi.md)** — running the same packages under pixi and mamba, with no plugin.
