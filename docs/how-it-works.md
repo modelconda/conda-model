@@ -69,17 +69,33 @@ weights. No daemon, no background process, no runtime state.
 ```console
 $ cat $CONDA_PREFIX/share/conda-model/qwen2.5-0.5b/conda-model.json
 {
+  "schema_version": 2,
   "model_id": "qwen2.5-0.5b",
   "format": "gguf",
   "quant": "Q4_K_M",
   "engine": "llamacpp-engine",
   "task": "text-generation",
-  "weights_path": ".../qwen2.5-0.5b-instruct-q4_k_m.gguf",
-  "source_url": "https://huggingface.co/.../q4_k_m.gguf",
-  "source_revision": "main",
-  "license": "apache-2.0"
+  "license": "apache-2.0",
+  "source_revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+  "weights_subpath": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "files": [
+    {
+      "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "source_url": "https://huggingface.co/.../resolve/9217f5db.../q4_k_m.gguf",
+      "source_sha256": "...",
+      "size_bytes": 491400032
+    }
+  ]
 }
 ```
+
+Two things about that pointer are what make "same lockfile → same weights" hold:
+
+- **`source_revision` is an immutable commit**, never a mutable branch. The default tag can advance
+  upstream without changing what this package fetches.
+- **Every file carries a `source_sha256`.** The fetch streams the bytes, hashes them, and discards
+  the download on any mismatch — nothing unverified is ever linked into the env. Multi-file models
+  (MLX, GPTQ, vision) pin *every* file this way, weights and tokenizer/config alike.
 
 The package ships the pointer as ordinary content; the weights are **not** in the package. They
 materialize lazily on first use (or eagerly with `fetch`), stream into a content-addressed cache
