@@ -9,15 +9,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import (
-    PrefetchWeightsAction,
-    announce,
-    subcommand,
-)
+from conda_model_plugin import announce, subcommand
 from conda_model_plugin import (
     fetch as plugin_fetch,
 )
 from conda_model_plugin import gc as plugin_gc
+from conda_model_plugin.prefetch import PrefetchWeightsAction
 from conda_model_runtime import cli, ensure, fetch, gc, paths
 
 REVISION = "1" * 40

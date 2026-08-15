@@ -11,8 +11,9 @@ model, engine, hardware — are matched by hand, out of band, and the failure sh
 
 conda is already a **hardware-aware, multi-language package manager**: it resolves native libraries,
 Python, and CUDA together, and it introspects the machine through virtual packages (`__cuda`,
-`__osx`, `__archspec`). That makes it well suited to this problem — a model, its engine, and a
-hardware gate are just ordinary `depends` edges the solver already knows how to satisfy or refuse.
+`__osx`, `__archspec`). That makes it well suited to this problem. Models and engines use ordinary
+`depends` edges. GPU presence uses `__cuda`. VRAM capacity uses a `__gpu_mem` constraint when the
+plugin reports it, with a compatibility check for solvers that do not yet enforce that constraint.
 Packaging models this way also puts them inside conda's **secure supply chain**: curated, versioned,
 pinned by checksum, and reproducible from a lockfile.
 
@@ -52,7 +53,9 @@ python scripts/build_channel.py
 ### Conda — with the plugin
 
 The plugin adds the `__gpu_mem` gate and the `conda model` verb. It's a conda package in the channel,
-so it installs with plain `conda install` (no pip):
+so it installs with plain `conda install` (no pip). The supported plugin host is conda 25.5 or newer
+with Python 3.10 or newer. The standalone runtime also requires Python 3.10 or newer but does not
+import or depend on conda.
 
 #### 1. Install the plugin into base
 
@@ -190,8 +193,9 @@ hook. Full details and the CI `fetch` pattern: [docs/pixi.md](docs/pixi.md).
 
 ## Using mamba
 
-mamba shares conda's libmamba solver, so a model installs and gates identically. The `conda model`
-plugin verb is conda-specific, but the conda-free `conda-model` CLI works the same under mamba:
+Mamba preserves the package, platform, and native `__cuda` constraints. It does not load the conda
+plugin or publish `__gpu_mem`, so the plugin-only VRAM capacity gate is absent. The conda-free
+`conda-model` CLI works the same under mamba:
 
 ```bash
 mamba install -c ./channel -c defaults qwen2.5-0.5b-gguf
@@ -226,18 +230,15 @@ when working on solver or package integration behavior.
 This is a POC; the solver enforcement is real and tested (`python scripts/test_poc.py` runs the assertions),
 and live generation works on CPU/Metal. Two things to know precisely:
 
-- **Both hardware gates are live. `__cuda` presence is enforced by the stock solver; the `__gpu_mem`
-  VRAM floor is enforced by the plugin at install time.** The VRAM floor is written as a `constrains`
-  entry so it stays pixi/mamba-safe (a `constrains` against an absent virtual package is vacuously
-  satisfied). Current libmamba honors `constrains`-on-virtual-packages as a no-op at *solve* time, so
-  the plugin closes the gap: a post-solve check reads the same declared floor and **refuses a real
-  `conda install` before the install plan is even printed** — and under `--dry-run` too — when detected
-  VRAM is below it. The rule is
-  *reported-and-below → refuse; not reported → proceed*, so pixi/mamba/plugin-absent hosts (where no
-  `__gpu_mem` is reported) install unchanged. For CI that builds an artifact on a smaller box than it
-  deploys to, `CONDA_OVERRIDE_GPU_MEM=<GiB>` resolves as if more VRAM were present (and
-  `CONDA_MODEL_NO_VRAM_GATE=1` bypasses the check). The floor becomes a *declarative* solve-time gate,
-  and the plugin check can retire, once a solver honors `constrains`-on-virtual-packages.
+- **Both hardware gates are live. `__cuda` presence is enforced by the stock solver. `__gpu_mem`
+  capacity is reported by the plugin through NVML on NVIDIA systems and native Metal on Apple
+  Silicon.** The VRAM floor is a `constrains` entry. Conda-libmamba-solver 26.7 and newer enforce it
+  natively when `__gpu_mem` is present. Solver releases before 26.7 and the classic solver use the
+  post-solve compatibility check. The rule is *reported-and-below → refuse, not reported → proceed*.
+  Every linked model is checked against its new floor, including same-name updates. For CI that
+  resolves for a different host, `CONDA_OVERRIDE_GPU_MEM=<GiB>` supplies that host's capacity.
+  `CONDA_MODEL_NO_VRAM_GATE=1` bypasses the compatibility check, but it cannot override a
+  solver-native refusal.
 - **The GPU success path runs on real NVIDIA hardware, not on the capture host.** Weight fetches are
   pinned to an immutable revision and verified by sha256 on download; the demo channel points at
   Hugging Face.

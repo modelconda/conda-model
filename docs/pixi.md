@@ -12,8 +12,9 @@ Two mechanisms were originally conda-only. Both were reworked so a plain `pixi a
 
 - **The VRAM floor moved from `depends` to `constrains`.** A floor against an *absent* virtual
   package (`__gpu_mem`) is vacuously satisfied — so it's a no-op under pixi, while still enforced
-  under conda + plugin. (In practice the demo's `__gpu_mem` constraint is forward-compatibility: only
-  `depends` gates virtual packages in current libmamba.)
+  under conda plus the plugin. Conda-libmamba-solver 26.7 and newer enforce it natively when the
+  plugin reports `__gpu_mem`. Earlier solver releases and the classic solver use the plugin's
+  post-solve compatibility check.
 - **Weight fetching left the post-link script.** It lives in the conda-free `conda-model-runtime`
   package, which fetches lazily on first use. So the pointer lands as ordinary package content and
   weights materialize on the first run.
