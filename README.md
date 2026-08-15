@@ -17,12 +17,13 @@ Packaging models this way also puts them inside conda's **secure supply chain**:
 pinned by checksum, and reproducible from a lockfile.
 
 This repo is a POC of exactly that: a **channel of models as conda packages**. Each model package
-ships a small pointer (format, engine, and a checksum-pinned weight reference) rather than the weights
-themselves; the weights are fetched and verified on first use. The channel spans five engines, a
-roster of models across five vendors and four modalities (text, speech, vision, embedding), and
-consumer apps that ship a model as a dependency — including **`notes-qa`**, a RAG tool that resolves
-two models, a vector store, and a PDF parser in one solve. The full list, with what each package is
-there to demonstrate, is the [package catalog](docs/packages.md).
+ships a small, versioned pointer rather than the weights themselves. Readers validate the pointer
+before fetching and verifying its files on first use. The channel spans five engines, a roster of
+models across five vendors and four modalities (text, speech, vision, embedding), and consumer apps
+that ship a model as a dependency — including **`notes-qa`**, a RAG tool that resolves two models, a
+vector store, and a PDF parser in one solve. The full list is in the
+[package catalog](docs/packages.md), and the accepted pointer shape is in the
+[pointer contract](docs/how-it-works.md#2-the-pointer-file).
 
 It is **intentionally backward compatible** — the packages resolve, install, and run on stock conda
 with nothing extra. A `conda-model-plugin` *enhances* the experience without being required: it adds
@@ -30,9 +31,9 @@ a `__gpu_mem` virtual package (a VRAM-aware hardware gate) and syntactic sugar f
 models (`conda model run`, `search`, `serve`, …).
 
 **Where the weights live is a separate decision.** The package pins a *reference* — a repo, an
-immutable revision, and a sha256 — and any host can serve the bytes. The same mechanism supports two
-supply-chain stories: a public **model-forge** channel whose references point at Hugging Face, or an
-Anaconda-hosted **`anaconda-models`** channel where Anaconda hosts the weights end to end.
+immutable revision, and a sha256 — and any HTTPS host can serve the bytes. The same mechanism supports
+two supply-chain stories: a public **model-forge** channel whose references point at Hugging Face, or
+an Anaconda-hosted **`anaconda-models`** channel where Anaconda hosts the weights end to end.
 
 ## Quickstart
 

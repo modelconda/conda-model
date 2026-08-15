@@ -72,17 +72,17 @@ $ cat $CONDA_PREFIX/share/conda-model/qwen2.5-0.5b/conda-model.json
   "schema_version": 2,
   "model_id": "qwen2.5-0.5b",
   "format": "gguf",
-  "quant": "Q4_K_M",
+  "quant": "q4_k_m",
   "engine": "llamacpp-engine",
   "task": "text-generation",
-  "license": "apache-2.0",
+  "license": "Apache-2.0",
   "source_revision": "9217f5db79a29953eb74d5343926648285ec7e67",
   "weights_subpath": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
   "files": [
     {
       "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-      "source_url": "https://huggingface.co/.../resolve/9217f5db.../q4_k_m.gguf",
-      "source_sha256": "...",
+      "source_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "source_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
       "size_bytes": 491400032
     }
   ]
@@ -101,6 +101,25 @@ The package ships the pointer as ordinary content; the weights are **not** in th
 materialize lazily on first use (or eagerly with `fetch`), stream into a content-addressed cache
 shared across environments, and hardlink into the env. Uninstall removes the pointer; the automatic
 GC reclaims cache blobs no environment references anymore.
+
+### Version 2 contract
+
+Runtime and plugin readers accept `schema_version: 2` only. They require `model_id`, `format`,
+`quant`, `engine`, `task`, `license`, `source_revision`, `weights_subpath`, and `files`. Unknown keys
+are retained so compatible metadata can be added without changing the schema.
+
+For remotely fetched files, `source_revision` is an immutable 40-character commit, `source_url` is
+HTTPS, `size_bytes` is a positive integer, and `filename` is one relative path component. Every file
+requires a lowercase SHA-256 digest.
+
+A single-file model sets `weights_subpath` to its declared filename. Multi-file directory models and
+solve-only pointers use an empty value. Solve-only pointers also use `files: []`. Readers reject an
+unsupported schema or invalid path before starting network activity or writing model data.
+
+Changing the meaning of an existing field requires a new schema version. Package generation must use
+the runtime validator, and readers must support a new version before packages begin emitting it.
+This validator is the first supported definition of version 2. Earlier hand-built PoC artifacts were
+never a published contract and must be rebuilt against it.
 
 ## 3. The run verb — orchestration, not inference
 
