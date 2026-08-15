@@ -71,16 +71,23 @@ Run it inside the workspace (or pass `-c ./channel`) so the local channel is in 
 
 ## GC is manual under pixi
 
-pixi runs no uninstall hook, so cache reclamation is manual. Run it **before** `pixi remove`:
+pixi runs no uninstall hook, so cache reclamation is manual. The pointer must be gone before GC can
+recognize its runtime-created weight files as orphaned. Keep the runtime as an explicit dependency,
+remove the model, then run GC:
 
 ```bash
-pixi run model gc          # reclaim the shared weights cache
+pixi add conda-model-runtime
 pixi remove qwen2.5-0.5b-gguf
+pixi run model gc
 ```
 
-Order matters: the model transitively pulls `conda-model-runtime`, so removing the model also removes
-the `conda-model` tool that implements `gc`. (Or just `rm -rf <root>/conda-model-cache`.) Under conda
-this is automatic — the plugin's post-command hook reclaims after `conda remove`.
+Without the explicit dependency, removing the last model may also remove the `conda-model` command.
+Under conda this is automatic. The plugin's post-command hook reclaims after `conda remove`.
+
+GC only removes digest-named files from a cache carrying the conda-model ownership marker. It
+refuses an unmarked cache instead of guessing that unrelated files are safe to delete. When
+`CONDA_MODEL_CACHE` is set, GC removes orphaned environment copies but leaves the shared cache itself
+for the user or CI job that configured it to manage.
 
 ## Trying it against the demo channel
 
@@ -90,7 +97,7 @@ it:
 ```toml
 # pixi.toml
 [workspace]
-channels = ["./channel", "conda-forge"]
+channels = ["./channel", "https://repo.anaconda.com/pkgs/main"]
 platforms = ["osx-arm64"]   # your platform here
 
 [dependencies]

@@ -4,7 +4,7 @@ This used to carry its own copy of the atomic-download core (duplicated with the
 Both duplications are gone: the ONE implementation now lives in the conda-free ``conda_model_runtime``
 package (which every engine depends on, so it is always importable alongside this plugin). This module
 re-exports that implementation, supplying the plugin's ONE legitimate conda coupling -- conda's
-``context.root_prefix`` as the cache root -- so plugin callers keep their zero-argument ergonomics
+target prefix -- so plugin callers keep their zero-argument ergonomics
 (``cache_dir()``, ``download_to_cache(url, sha, size, filename=...)``) while the bytes path,
 sha-verification, and cache-naming are single-sourced.
 
@@ -24,15 +24,16 @@ from conda_model_runtime import paths as _rt_paths
 _fmt_size = _rt_fetch._fmt_size
 _fmt_eta = _rt_fetch._fmt_eta
 _suffix = _rt_paths._suffix
+file_matches = _rt_fetch.file_matches
 
 
 def _root(root: str | None) -> str:
-    """Resolve the cache root: an explicit arg wins; else conda's root prefix (the plugin's coupling)."""
-    return root or context.root_prefix
+    """Resolve the prefix whose cache is used: an explicit target wins."""
+    return root or context.target_prefix or context.root_prefix
 
 
 def cache_dir(root: str | None = None) -> str:
-    """Global content-addressed weights cache. Defaults to the conda root prefix."""
+    """Content-addressed weights cache for the selected target prefix."""
     return _rt_paths.cache_dir(_root(root))
 
 
@@ -43,16 +44,21 @@ def cached_path(
     return _rt_paths.cached_path(sha256, _root(root), filename)
 
 
+def cache_is_owned(root: str | None = None) -> bool:
+    """Whether the selected cache carries the runtime ownership marker."""
+    return _rt_paths.cache_is_owned_path(cache_dir(root))
+
+
 def download_to_cache(
     url: str,
     sha256: str,
     size_bytes: int,
     root: str | None = None,
     filename: str | None = None,
-) -> str | None:
+) -> str:
     """Stream ``url`` into the cache with a live bar; verify sha256; atomic move into place.
 
-    Best-effort: returns the cache path on success, ``None`` on any failure. Delegates to the runtime
-    package's single implementation, defaulting the cache root to conda's ``context.root_prefix``.
+    Returns the verified cache path or raises ``ModelMaterializationError``. Optional prefetch catches
+    that error and leaves strict materialization to the first explicit fetch or run.
     """
     return _rt_fetch.download_to_cache(url, sha256, size_bytes, _root(root), filename)
