@@ -40,7 +40,6 @@ Install and solve remain 100% stock conda; only this convenience run verb is plu
 from __future__ import annotations
 
 import glob
-import json
 import os
 import sys
 from pathlib import Path
@@ -264,17 +263,19 @@ def _target_prefix(args: argparse.Namespace) -> str:
 
 def _load_pointers(prefix: str) -> dict[str, dict]:
     """Return {model_id: pointer_dict} for every conda-model.json under the env's share dir."""
+    from conda_model_runtime.ensure import load_pointer
+
     base = Path(prefix) / "share" / "conda-model"
     out: dict[str, dict] = {}
     for path in sorted(glob.glob(str(base / "*" / "conda-model.json"))):
         try:
-            with open(path) as fh:
-                ptr = json.load(fh)
+            ptr = load_pointer(path)
         except (OSError, ValueError):
             continue
-        # Trust the on-disk directory name as the canonical id (it is what `run <name>` keys on),
-        # falling back to the pointer's model_id.
-        mid = Path(path).parent.name or ptr.get("model_id", "?")
+        # The on-disk directory is the lookup key, so a mismatched pointer is not installed safely.
+        mid = Path(path).parent.name
+        if mid != ptr["model_id"]:
+            continue
         # Stash the pointer's own path so the weights resolver (conda_model_runtime) can derive the
         # env-relative weight paths from it -- the pointer no longer carries an absolute weights_path.
         ptr["_pointer_path"] = path
