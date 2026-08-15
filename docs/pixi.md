@@ -90,10 +90,10 @@ refuses an unmarked cache instead of guessing that unrelated files are safe to d
 `CONDA_MODEL_CACHE` is set, GC removes orphaned environment copies but leaves the shared cache itself
 for the user or CI job that configured it to manage.
 
-## Trying it against the demo channel
+## Trying it against the local channel
 
-Run `python scripts/build_channel.py` first so `./channel` exists, then point a fresh workspace at
-it:
+Run `pixi run --locked --environment package build-channel` first so `./channel` exists, then point a
+fresh workspace at it:
 
 ```toml
 # pixi.toml
