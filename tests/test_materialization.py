@@ -621,9 +621,9 @@ def test_pending_downloads_repairs_corrupt_cache(tmp_path, monkeypatch):
     file = _file("model.gguf", payload)
     pointer = _pointer([file])
     extracted = tmp_path / "package"
-    info = extracted / "info"
-    info.mkdir(parents=True)
-    (info / "conda-model.json").write_text(json.dumps(pointer), encoding="utf-8")
+    payload_dir = extracted / "share" / "conda-model" / pointer["model_id"]
+    payload_dir.mkdir(parents=True)
+    (payload_dir / "conda-model.json").write_text(json.dumps(pointer), encoding="utf-8")
     monkeypatch.setattr(
         announce.PackageCacheData,
         "get_entry_to_link",

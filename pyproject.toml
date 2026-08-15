@@ -43,10 +43,20 @@ ruff = ">=0.9"
 
 [tool.pixi.feature.dev.tasks]
 test = { cmd = "pytest", description = "Run focused tests" }
-lint = { cmd = "ruff check runtime plugin tests", description = "Check Python source" }
-format = { cmd = "ruff format runtime plugin tests", description = "Format Python source" }
-format-check = { cmd = "ruff format --check runtime plugin tests", description = "Check Python formatting" }
+lint = { cmd = "ruff check runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Check Python source" }
+format = { cmd = "ruff format runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Format Python source" }
+format-check = { cmd = "ruff format --check runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Check Python formatting" }
 check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
+
+[tool.pixi.feature.package.dependencies]
+python = "3.13.*"
+conda-build = ">=26.7,<27"
+conda-index = ">=0.12,<0.13"
+
+[tool.pixi.feature.package.tasks]
+build-channel = { cmd = "python scripts/build_recipes.py", description = "Build the canonical local channel" }
+test-channel = { cmd = "python scripts/test_recipes.py", depends-on = ["build-channel"], description = "Test recipe-built packages" }
 
 [tool.pixi.environments]
 dev = { features = ["dev"] }
+package = { features = ["package"], no-default-feature = true }

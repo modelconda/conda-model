@@ -314,7 +314,10 @@ def test_plugin_loaders_reject_the_same_invalid_pointer(tmp_path, monkeypatch):
     assert subcommand._load_pointers(str(tmp_path / "prefix")) == {}
 
     extracted = tmp_path / "package"
-    _write_pointer(extracted / "info" / "conda-model.json", pointer)
+    _write_pointer(
+        extracted / "share" / "conda-model" / "example-model" / "conda-model.json",
+        pointer,
+    )
     entry = SimpleNamespace(extracted_package_dir=str(extracted))
     monkeypatch.setattr(
         announce.PackageCacheData, "get_entry_to_link", lambda _prec: entry

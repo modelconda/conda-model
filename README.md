@@ -19,12 +19,10 @@ pinned by checksum, and reproducible from a lockfile.
 
 This repo is a POC of exactly that: a **channel of models as conda packages**. Each model package
 ships a small, versioned pointer rather than the weights themselves. Readers validate the pointer
-before fetching and verifying its files on first use. The channel spans five engines, a roster of
-models across five vendors and four modalities (text, speech, vision, embedding), and consumer apps
-that ship a model as a dependency — including **`notes-qa`**, a RAG tool that resolves two models, a
-vector store, and a PDF parser in one solve. The full list is in the
-[package catalog](docs/packages.md), and the accepted pointer shape is in the
-[pointer contract](docs/how-it-works.md#2-the-pointer-file).
+before fetching and verifying its files on first use. The supported recipe path packages one
+end-to-end slice: the plugin, the conda-free runtime, a llama.cpp engine contract, and a thin Qwen
+0.5B pointer. The wider research catalog remains documented in the [package catalog](docs/packages.md).
+The accepted pointer shape is in the [pointer contract](docs/how-it-works.md#2-the-pointer-file).
 
 It is **intentionally backward compatible** — the packages resolve, install, and run on stock conda
 with nothing extra. A `conda-model-plugin` *enhances* the experience without being required: it adds
@@ -38,17 +36,15 @@ an Anaconda-hosted **`anaconda-models`** channel where Anaconda hosts the weight
 
 ## Quickstart
 
-Build the demo channel once (writes `./channel`; installs nothing):
+Build the checked-in recipes once (writes `./channel` and installs nothing):
 
 ```bash
-python scripts/build_channel.py
+pixi run --locked --environment package build-channel
 ```
 
 > The commands below use `-c ./channel -c defaults`; a shipped product would say `-c model-forge`.
-> Real inference runs on CPU/Metal here. The GPU-only paths (vLLM) resolve and gate correctly on any
-> machine, and run for real on an NVIDIA host — the transcripts in this repo were captured on an
-> Apple-Silicon Mac, so their *GPU-success* rows were recorded with a `CONDA_OVERRIDE_CUDA` hint that
-> stands in for a GPU the capture host didn't have. The refusals are real everywhere.
+> The canonical local channel currently contains the Q4_K_M Qwen 0.5B model only. Its 491 MB weight
+> is fetched and verified on first use, not included in the conda package.
 
 ### Conda — with the plugin
 
@@ -60,38 +56,38 @@ import or depend on conda.
 #### 1. Install the plugin into base
 
 ```bash
-conda install -n base -c ./channel -c defaults conda-model-plugin
+conda install -n base --override-channels -c ./channel -c defaults conda-model-plugin
 ```
 
 #### 2. Create a working env to install models into
 
 ```bash
-conda create -n ml -y python=3.13
+conda create -n ml -y --override-channels -c defaults python=3.13
 conda activate ml
 ```
 
 #### 3. Discover models in the channel
 
 ```console
-$ conda model search qwen
-Searching channels: ./channel, defaults
-MODEL PACKAGE      VERSION  BUILD   ENGINE     VRAM   PLATFORMS                 LICENSE
-qwen2.5-0.5b-gguf  1.0.0    q4_k_m  llama.cpp  4 GB   osx-arm64,linux-64,...    apache-2.0
-qwen2.5-0.5b-gguf  1.0.0    q8_0    llama.cpp  4 GB   osx-arm64,linux-64,...    apache-2.0
-qwen2.5-7b-gguf    1.0.0    q4_k_m  llama.cpp  8 GB   osx-arm64,linux-64,...    apache-2.0
-qwen2.5-7b-gptq    1.0.0    int4    vLLM       16 GB  linux-64                  apache-2.0
+$ conda model search -c ./channel qwen
+Searching channels: ./channel
+MODEL PACKAGE      VERSION  BUILD   ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
+qwen2.5-0.5b-gguf  1.0.0    q4_k_m_3  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
+
+The local build emits the model package for the current platform. CI builds the same recipe on
+Linux, macOS, and Windows.
 
 #### 4. Install a model
 
 The solver pulls a compatible engine + the real runtime in one solve:
 
 ```console
-$ conda install -c ./channel -c defaults qwen2.5-0.5b-gguf
+$ conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b-gguf  channel::qwen2.5-0.5b-gguf-1.0.0-q4_k_m
+  qwen2.5-0.5b-gguf  channel::qwen2.5-0.5b-gguf-1.0.0-q4_k_m_3
   llamacpp-engine    channel::llamacpp-engine-0.3.0
-  llama.cpp          pkgs/main::llama.cpp-0.0.6188-cpu_accelerate_...
+  llama.cpp          pkgs/main::llama.cpp-0.0.10241-...
 ```
 
 #### 5. Run it by name
@@ -125,16 +121,6 @@ part of the declared set is present or a file has the wrong type or size, `prese
 declared file is present with the expected size, and `solve-only` when the pointer declares no
 files. `fetch`, `run`, `chat`, and `serve` verify every file's size and SHA-256 before use.
 
-#### It won't install where it can't run
-
-A GPU-only model transitively requires a GPU; on a machine without one the install is refused at
-solve time, before anything lands (GPTQ → vllm-engine → `__cuda`):
-
-```console
-$ conda install -c ./channel -c defaults qwen2.5-7b-gptq
-LibMambaUnsatisfiableError: nothing provides __cuda >=12 needed by vllm-engine
-```
-
 ### Conda — without the plugin
 
 Because the approach is backward compatible, everything installs and runs on stock conda. You lose
@@ -142,11 +128,11 @@ the `conda model` sugar and the `__gpu_mem` gate; discovery uses stock `conda se
 conda-free `conda-model` CLI (shipped by every engine as `conda-model-runtime`) drives the models:
 
 ```bash
-conda create -n ml -y python=3.13
+conda create -n ml -y --override-channels -c defaults python=3.13
 conda activate ml
 
-conda search -c ./channel -c defaults 'qwen*'    # stock discovery
-conda install -c ./channel -c defaults qwen2.5-0.5b-gguf
+conda search --override-channels -c ./channel -c defaults 'qwen*'    # stock discovery
+conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
 ```
 
 ```console
@@ -155,10 +141,9 @@ Conda is a package manager for Python that allows for the easy installation of
 packages and managing dependencies.
 ```
 
-The `__cuda` presence gate still refuses a GPU-only model here — that's stock conda. The only thing
-the plugin's `__gpu_mem` adds on top is a *capacity* (VRAM) check; without it, a model still solves,
-it just skips the VRAM floor. An app that ships a model as a dependency (`doc-summarizer`) likewise
-runs on stock conda: it reads the same pointer and calls the engine's binary directly, no CLI needed.
+Hardware constraints remain ordinary package metadata without the plugin. The plugin adds only the
+`__gpu_mem` capacity fact and compatibility check. The canonical Qwen slice declares no VRAM floor
+because it can run on CPU.
 
 ## Using pixi
 
@@ -198,7 +183,7 @@ plugin or publish `__gpu_mem`, so the plugin-only VRAM capacity gate is absent. 
 `conda-model` CLI works the same under mamba:
 
 ```bash
-mamba install -c ./channel -c defaults qwen2.5-0.5b-gguf
+mamba install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
 ```
 
 ```console
@@ -209,8 +194,9 @@ packages and managing dependencies.
 
 ## Development
 
-The root Pixi workspace is only for contributing to the plugin and runtime. It is separate from the
-consumer examples in [docs/pixi.md](docs/pixi.md) and from the generated demo channel.
+The root Pixi workspace has separate development and package environments. The package environment
+contains conda-build and no editable plugin or runtime installs, so recipe tests cannot accidentally
+use source-tree packages.
 
 Create the locked development environment and run its checks with:
 
@@ -222,13 +208,20 @@ pixi run --locked --environment dev check
 The `check` task runs Ruff, formatting, and the focused pytest suite. The individual `lint`, `format`,
 `format-check`, and `test` tasks are available in the same environment.
 
-The demo channel remains an ignored build artifact. Build it separately with the Quickstart command
-when working on solver or package integration behavior.
+Build and exercise the canonical packages with:
+
+```bash
+pixi run --locked --environment package test-channel
+```
+
+The local channel remains an ignored build artifact. See
+[the package authoring guide](docs/package-authoring.md) for the recipe order and pointer rules.
 
 ## Status
 
-This is a POC; the solver enforcement is real and tested (`python scripts/test_poc.py` runs the assertions),
-and live generation works on CPU/Metal. Two things to know precisely:
+This is a POC. The canonical recipe-built slice is exercised on Linux, macOS, and Windows. The
+broader engine, model, and consumer roster in the research catalog is not part of the supported
+packaging or release path yet. Two things to know precisely:
 
 - **Both hardware gates are live. `__cuda` presence is enforced by the stock solver. `__gpu_mem`
   capacity is reported by the plugin through NVML on NVIDIA systems and native Metal on Apple
@@ -239,9 +232,8 @@ and live generation works on CPU/Metal. Two things to know precisely:
   resolves for a different host, `CONDA_OVERRIDE_GPU_MEM=<GiB>` supplies that host's capacity.
   `CONDA_MODEL_NO_VRAM_GATE=1` bypasses the compatibility check, but it cannot override a
   solver-native refusal.
-- **The GPU success path runs on real NVIDIA hardware, not on the capture host.** Weight fetches are
-  pinned to an immutable revision and verified by sha256 on download; the demo channel points at
-  Hugging Face.
+- **The canonical model pointer pins every remote byte.** The Qwen weight uses an immutable revision,
+  exact byte size, and SHA-256 digest. Package tests do not download it. First use does.
 
 ## Next steps
 
@@ -262,6 +254,8 @@ and live generation works on CPU/Metal. Two things to know precisely:
 - **[docs/why.md](docs/why.md)** — why make a model a dependency, and what Ollama structurally can't do.
 - **[docs/how-it-works.md](docs/how-it-works.md)** — the reference pointer, the solver matching, and the run handoff.
 - **[docs/pixi.md](docs/pixi.md)** — running the same packages under pixi and mamba, with no plugin.
+- **[docs/package-authoring.md](docs/package-authoring.md)** — canonical recipes, pointer authoring,
+  and local channel builds.
 
 The numbered files in [spec/](spec/) (`01_*`–`11_*`, `BACKLOG.md`) are the original research,
 design, and evaluation notes kept for the record; the docs above are the readable summary.

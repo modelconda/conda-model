@@ -217,3 +217,18 @@ assert "conda_model_plugin" not in sys.modules
     env["PYTHONPATH"] = str(ROOT / "runtime")
 
     subprocess.run([sys.executable, "-S", "-c", code], check=True, env=env)
+
+
+def test_engine_resolver_supports_windows_conda_layout(tmp_path, monkeypatch):
+    executable = tmp_path / "Library" / "bin" / "llama-cli.exe"
+    executable.parent.mkdir(parents=True)
+    executable.write_bytes(b"")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dispatch.os, "name", "nt")
+        assert dispatch._executable(str(tmp_path), "llama-cli") == str(executable)
+
+
+def test_runtime_help_is_a_successful_console_command(capsys):
+    assert cli.main(["--help"]) == 0
+    assert "usage: conda-model" in capsys.readouterr().out
