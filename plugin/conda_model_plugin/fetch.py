@@ -36,13 +36,20 @@ def cache_dir(root: str | None = None) -> str:
     return _rt_paths.cache_dir(_root(root))
 
 
-def cached_path(sha256: str, root: str | None = None, filename: str | None = None) -> str:
+def cached_path(
+    sha256: str, root: str | None = None, filename: str | None = None
+) -> str:
     """Absolute path of the cache entry for ``sha256`` (the sha IS the identity/integrity check)."""
     return _rt_paths.cached_path(sha256, _root(root), filename)
 
 
-def download_to_cache(url: str, sha256: str, size_bytes: int, root: str | None = None,
-                      filename: str | None = None) -> str | None:
+def download_to_cache(
+    url: str,
+    sha256: str,
+    size_bytes: int,
+    root: str | None = None,
+    filename: str | None = None,
+) -> str | None:
     """Stream ``url`` into the cache with a live bar; verify sha256; atomic move into place.
 
     Best-effort: returns the cache path on success, ``None`` on any failure. Delegates to the runtime

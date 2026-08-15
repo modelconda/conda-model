@@ -40,8 +40,9 @@ def _err(msg: str) -> None:
     print(msg, file=sys.stderr)
 
 
-def _engine_and_floor(depends: list[str],
-                      constrains: list[str] | None = None) -> tuple[str | None, str | None]:
+def _engine_and_floor(
+    depends: list[str], constrains: list[str] | None = None
+) -> tuple[str | None, str | None]:
     """Pull the ``*-engine`` a record needs (from ``depends``) and any ``__gpu_mem`` floor.
 
     Returns (engine_name, gpu_mem_floor) -- either may be None. The engine is the dependency whose
@@ -98,6 +99,7 @@ def _resolve_channels(channels: list[str] | None) -> list[str]:
     if channels:
         return channels
     from conda.base.context import context
+
     # context.channels is the same ordered list `conda search`/`conda install` use by default.
     return list(context.channels)
 
@@ -131,7 +133,9 @@ def _load_channeldata(records) -> dict[str, str]:
     for root in _channel_roots(records):
         url = f"{root}/channeldata.json"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "conda-model-plugin"})
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "conda-model-plugin"}
+            )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.load(resp)
         except Exception:
@@ -141,7 +145,9 @@ def _load_channeldata(records) -> dict[str, str]:
                 continue
             desc = (meta.get("summary") or meta.get("description") or "").strip()
             if desc:
-                out[name] = desc.splitlines()[0][:60]  # first line, keep the table narrow
+                out[name] = desc.splitlines()[0][
+                    :60
+                ]  # first line, keep the table narrow
     return out
 
 
@@ -153,12 +159,17 @@ def search(term: str | None, channels: list[str] | None, platform: str | None) -
     query_subdirs = list(dict.fromkeys(subdirs + ["noarch"]))
 
     from conda.core.subdir_data import SubdirData
+
     print(f"Searching channels: {', '.join(str(c) for c in chans)}")
     try:
         records = SubdirData.query_all("*", channels=chans, subdirs=query_subdirs)
     except Exception as exc:
-        _err(f"conda model search: could not read channel repodata ({type(exc).__name__}: {exc})")
-        _err("  check the channel URL(s) and your network, e.g.: conda model search -c <channel>")
+        _err(
+            f"conda model search: could not read channel repodata ({type(exc).__name__}: {exc})"
+        )
+        _err(
+            "  check the channel URL(s) and your network, e.g.: conda model search -c <channel>"
+        )
         return 1
 
     # Group by (name, version, BUILD) so every published build -- i.e. every quantization variant
@@ -177,26 +188,38 @@ def search(term: str | None, channels: list[str] | None, platform: str | None) -
         row = models.get(key)
         if row is None:
             models[key] = {
-                "name": r.name, "version": r.version, "build": r.build, "engine": engine,
-                "floor": floor, "license": r.license or "", "subdirs": {r.subdir},
+                "name": r.name,
+                "version": r.version,
+                "build": r.build,
+                "engine": engine,
+                "floor": floor,
+                "license": r.license or "",
+                "subdirs": {r.subdir},
             }
         else:
             row["subdirs"].add(r.subdir)
 
     if term:
         t = term.lower()
-        models = {k: row for k, row in models.items()
-                  if t in row["name"].lower()
-                  or t in _ENGINE_LABEL.get(row["engine"], row["engine"]).lower()}
+        models = {
+            k: row
+            for k, row in models.items()
+            if t in row["name"].lower()
+            or t in _ENGINE_LABEL.get(row["engine"], row["engine"]).lower()
+        }
 
     if not models:
         if term:
             _err(f"No runnable models match '{term}' in the configured channels.")
         else:
             _err("No runnable models found in the configured channels.")
-            _err("  A runnable model package declares a dependency on a *-engine (e.g. llamacpp-engine).")
+            _err(
+                "  A runnable model package declares a dependency on a *-engine (e.g. llamacpp-engine)."
+            )
         _err("  Point at a channel that hosts them:  conda model search -c <channel>")
-        _err("  or add it to your config:            conda config --add channels <channel>")
+        _err(
+            "  or add it to your config:            conda config --add channels <channel>"
+        )
         return 0
 
     descriptions = _load_channeldata(engine_records)
@@ -211,6 +234,7 @@ def _sort_key(row: dict):
     reverse marker rather than sorting the whole table descending, because name must stay ascending.
     """
     from conda.models.version import VersionOrder
+
     return (row["name"], _RevVersion(VersionOrder(row["version"])), row["build"])
 
 
@@ -233,15 +257,29 @@ class _RevVersion:
 
 def _print_table(models: dict[tuple, dict], descriptions: dict[str, str]) -> None:
     have_desc = bool(descriptions)
-    header = ["MODEL PACKAGE", "VERSION", "BUILD", "ENGINE", "VRAM", "PLATFORMS", "LICENSE"]
+    header = [
+        "MODEL PACKAGE",
+        "VERSION",
+        "BUILD",
+        "ENGINE",
+        "VRAM",
+        "PLATFORMS",
+        "LICENSE",
+    ]
     if have_desc:
         header.append("DESCRIPTION")
     rows = [header]
     for row in sorted(models.values(), key=_sort_key):
         vram = f">={row['floor']} GB" if row["floor"] else "-"
-        cells = [row["name"], row["version"], row["build"] or "-",
-                 _ENGINE_LABEL.get(row["engine"], row["engine"]),
-                 vram, _platforms_label(row["subdirs"]), row["license"] or "-"]
+        cells = [
+            row["name"],
+            row["version"],
+            row["build"] or "-",
+            _ENGINE_LABEL.get(row["engine"], row["engine"]),
+            vram,
+            _platforms_label(row["subdirs"]),
+            row["license"] or "-",
+        ]
         if have_desc:
             cells.append(descriptions.get(row["name"], ""))
         rows.append(cells)

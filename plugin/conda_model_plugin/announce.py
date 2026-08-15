@@ -49,12 +49,14 @@ def _files_of(meta: dict) -> list[dict]:
     if isinstance(meta.get("files"), list):
         return [f for f in meta["files"] if isinstance(f, dict)]
     if meta.get("source_url"):
-        return [{
-            "filename": meta.get("filename"),
-            "source_url": meta["source_url"],
-            "source_sha256": meta.get("source_sha256"),
-            "size_bytes": meta.get("size_bytes"),
-        }]
+        return [
+            {
+                "filename": meta.get("filename"),
+                "source_url": meta["source_url"],
+                "source_sha256": meta.get("source_sha256"),
+                "size_bytes": meta.get("size_bytes"),
+            }
+        ]
     return []
 
 
@@ -79,11 +81,13 @@ def pending_downloads(link_precs, root: str | None = None) -> list[dict]:
                 continue  # non-LFS / underspecified -> left to the run-path ensure_weights fetch
             if os.path.exists(fetch.cached_path(sha, root, f.get("filename"))):
                 continue  # already cached -> nothing to announce
-            out.append({
-                "model_id": mid,
-                "filename": f.get("filename"),
-                "source_url": url,
-                "source_sha256": sha,
-                "size_bytes": f.get("size_bytes"),
-            })
+            out.append(
+                {
+                    "model_id": mid,
+                    "filename": f.get("filename"),
+                    "source_url": url,
+                    "source_sha256": sha,
+                    "size_bytes": f.get("size_bytes"),
+                }
+            )
     return out

@@ -39,12 +39,12 @@ Install and solve remain 100% stock conda; only this convenience run verb is plu
 
 from __future__ import annotations
 
-import argparse
 import glob
 import json
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from conda_model_runtime import dispatch
 from conda_model_runtime.dispatch import (  # re-exported so callers/tests keep importing them here
@@ -55,6 +55,19 @@ from conda_model_runtime.dispatch import (  # re-exported so callers/tests keep 
     _find_gguf_pair,
     _run_handler_for,
     _strip_llama_cli_banner,
+)
+
+if TYPE_CHECKING:
+    import argparse
+
+__all__ = (
+    "_ENGINE_CHAT",
+    "_ENGINE_RUNNERS",
+    "_ENGINE_SERVERS",
+    "_TASK_RUNNERS",
+    "_find_gguf_pair",
+    "_run_handler_for",
+    "_strip_llama_cli_banner",
 )
 
 # The engine->argv hand-off (run/chat/serve) lives in the conda-free `conda_model_runtime.dispatch`
@@ -81,6 +94,7 @@ def _resolved_weights(ptr: dict) -> str:
     Uses the runtime package's single resolver so `list`/`info` report exactly the path `run` will
     materialize into. Returns "" for a solve/gate-only model (empty ``files``)."""
     from conda_model_runtime.ensure import resolved_weights_path
+
     return resolved_weights_path(ptr, _pointer_dir(ptr))
 
 
@@ -90,6 +104,7 @@ def _ensure_weights(ptr: dict) -> str:
     weights do not, so the first run of a model downloads + verifies + hardlinks them (a no-op on every
     later run and whenever a package manager already fetched them natively)."""
     from conda_model_runtime.ensure import ensure_weights
+
     p = ptr.get("_pointer_path")
     if not p:
         return _resolved_weights(ptr)
@@ -109,74 +124,133 @@ def _weights_status(ptr: dict) -> str:
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
     """Add the search/run/chat/serve/list/info sub-verbs. Each takes conda-standard -n/-p selectors."""
-    sub = parser.add_subparsers(dest="cmd", metavar="{search,fetch,run,chat,serve,list,info}")
+    sub = parser.add_subparsers(
+        dest="cmd", metavar="{search,fetch,run,chat,serve,list,info}"
+    )
 
     def _add_target(p: argparse.ArgumentParser) -> None:
         # dest `name`/`prefix` so conda's determine_target_prefix() picks them up unchanged.
         p.add_argument("-n", "--name", metavar="ENV", help="target environment by name")
-        p.add_argument("-p", "--prefix", metavar="PATH", help="target environment by full path")
+        p.add_argument(
+            "-p", "--prefix", metavar="PATH", help="target environment by full path"
+        )
 
-    p_search = sub.add_parser("search",
-                              help="discover installable models in the configured channels")
-    p_search.add_argument("term", nargs="?", default=None,
-                          help="filter by substring of the package name / engine (optional)")
-    p_search.add_argument("-c", "--channel", action="append", dest="channels", metavar="CHANNEL",
-                          help="search this channel (repeatable); defaults to your configured channels")
-    p_search.add_argument("--platform", dest="platform", default=None, metavar="SUBDIR",
-                          help="search this platform subdir instead of the host's (e.g. linux-64)")
+    p_search = sub.add_parser(
+        "search", help="discover installable models in the configured channels"
+    )
+    p_search.add_argument(
+        "term",
+        nargs="?",
+        default=None,
+        help="filter by substring of the package name / engine (optional)",
+    )
+    p_search.add_argument(
+        "-c",
+        "--channel",
+        action="append",
+        dest="channels",
+        metavar="CHANNEL",
+        help="search this channel (repeatable); defaults to your configured channels",
+    )
+    p_search.add_argument(
+        "--platform",
+        dest="platform",
+        default=None,
+        metavar="SUBDIR",
+        help="search this platform subdir instead of the host's (e.g. linux-64)",
+    )
 
-    p_run = sub.add_parser("run",
-                           help="run an installed model ONE-SHOT (needs input; see `conda model chat` "
-                                "for interactive)",
-                           epilog="Anything after a `--` is passed verbatim to the engine's own binary "
-                                  "(e.g. `conda model run qwen2.5-0.5b \"hi\" -- --temp 0.1`). vLLM "
-                                  "one-shot has no CLI, so its passthrough is ignored with a note.")
+    p_run = sub.add_parser(
+        "run",
+        help="run an installed model ONE-SHOT (needs input; see `conda model chat` "
+        "for interactive)",
+        epilog="Anything after a `--` is passed verbatim to the engine's own binary "
+        '(e.g. `conda model run qwen2.5-0.5b "hi" -- --temp 0.1`). vLLM '
+        "one-shot has no CLI, so its passthrough is ignored with a note.",
+    )
     _add_target(p_run)
     p_run.add_argument("model", help="model name (see `conda model list`)")
-    p_run.add_argument("--image", metavar="FILE", default=None,
-                       help="image file for a vision (image-text-to-text) model")
-    p_run.add_argument("--audio", metavar="FILE", default=None,
-                       help="audio file for a speech-to-text model (wav/mp3/flac ...)")
+    p_run.add_argument(
+        "--image",
+        metavar="FILE",
+        default=None,
+        help="image file for a vision (image-text-to-text) model",
+    )
+    p_run.add_argument(
+        "--audio",
+        metavar="FILE",
+        default=None,
+        help="audio file for a speech-to-text model (wav/mp3/flac ...)",
+    )
     # NB: no `-p` short flag -- it is taken by the -p/--prefix env selector above.
-    p_run.add_argument("--prompt", dest="prompt_opt", metavar="TEXT", default=None,
-                       help="prompt text (alternative to the positional prompt)")
+    p_run.add_argument(
+        "--prompt",
+        dest="prompt_opt",
+        metavar="TEXT",
+        default=None,
+        help="prompt text (alternative to the positional prompt)",
+    )
     # nargs="*" (not REMAINDER) so --image/--audio are parsed as flags rather than swallowed into the
     # prompt. A prompt token that starts with '-' can be passed via --prompt or after a `--` separator.
-    p_run.add_argument("prompt", nargs="*",
-                       help="prompt text for text-generation, or the prompt that accompanies "
-                            "--image for a vision model")
+    p_run.add_argument(
+        "prompt",
+        nargs="*",
+        help="prompt text for text-generation, or the prompt that accompanies "
+        "--image for a vision model",
+    )
 
-    p_chat = sub.add_parser("chat",
-                            help="interactive chat REPL with an installed text-generation model",
-                            epilog="Anything after a `--` is passed verbatim to the engine's REPL "
-                                   "binary (e.g. `conda model chat qwen2.5-0.5b -- --top-k 20`).")
+    p_chat = sub.add_parser(
+        "chat",
+        help="interactive chat REPL with an installed text-generation model",
+        epilog="Anything after a `--` is passed verbatim to the engine's REPL "
+        "binary (e.g. `conda model chat qwen2.5-0.5b -- --top-k 20`).",
+    )
     _add_target(p_chat)
     p_chat.add_argument("model", help="model name (see `conda model list`)")
 
-    p_serve = sub.add_parser("serve",
-                             help="serve an installed model over an OpenAI-compatible HTTP endpoint",
-                             epilog="Anything after a `--` is passed verbatim to the engine's server "
-                                    "binary (e.g. `conda model serve qwen2.5-0.5b -- -c 8192 --parallel 4`).")
+    p_serve = sub.add_parser(
+        "serve",
+        help="serve an installed model over an OpenAI-compatible HTTP endpoint",
+        epilog="Anything after a `--` is passed verbatim to the engine's server "
+        "binary (e.g. `conda model serve qwen2.5-0.5b -- -c 8192 --parallel 4`).",
+    )
     _add_target(p_serve)
     p_serve.add_argument("model", help="model name (see `conda model list`)")
-    p_serve.add_argument("--host", default="127.0.0.1",
-                         help="address to bind (default: 127.0.0.1; use 0.0.0.0 to expose on the network)")
-    p_serve.add_argument("--port", default="8080", help="port to listen on (default: 8080)")
-    p_serve.add_argument("--api-key", default=None,
-                         help="require this API key (llama.cpp only; MLX's server has no auth flag)")
+    p_serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="address to bind (default: 127.0.0.1; use 0.0.0.0 to expose on the network)",
+    )
+    p_serve.add_argument(
+        "--port", default="8080", help="port to listen on (default: 8080)"
+    )
+    p_serve.add_argument(
+        "--api-key",
+        default=None,
+        help="require this API key (llama.cpp only; MLX's server has no auth flag)",
+    )
 
-    p_fetch = sub.add_parser("fetch",
-                             help="prefetch model weights now (e.g. in CI) instead of lazily on first run",
-                             epilog="With no model names, prefetches every installed model. Exits non-zero "
-                                    "if any weights could not be fetched, so a CI step fails loudly.")
+    p_fetch = sub.add_parser(
+        "fetch",
+        help="prefetch model weights now (e.g. in CI) instead of lazily on first run",
+        epilog="With no model names, prefetches every installed model. Exits non-zero "
+        "if any weights could not be fetched, so a CI step fails loudly.",
+    )
     _add_target(p_fetch)
-    p_fetch.add_argument("models", nargs="*",
-                         help="model name(s) to prefetch (default: all installed; see `conda model list`)")
+    p_fetch.add_argument(
+        "models",
+        nargs="*",
+        help="model name(s) to prefetch (default: all installed; see `conda model list`)",
+    )
 
-    p_list = sub.add_parser("list", help="list installed models in the target environment")
+    p_list = sub.add_parser(
+        "list", help="list installed models in the target environment"
+    )
     _add_target(p_list)
 
-    p_info = sub.add_parser("info", help="show the conda-model.json pointer for a model")
+    p_info = sub.add_parser(
+        "info", help="show the conda-model.json pointer for a model"
+    )
     _add_target(p_info)
     p_info.add_argument("model", help="model name (see `conda model list`)")
 
@@ -184,6 +258,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
 def _target_prefix(args: argparse.Namespace) -> str:
     """Resolve -n/-p/active-env to a prefix using conda's own logic (matches the rest of conda)."""
     from conda.base.context import context, determine_target_prefix
+
     return str(determine_target_prefix(context, args))
 
 
@@ -211,9 +286,12 @@ def _err(msg: str) -> None:
     print(msg, file=sys.stderr)
 
 
-def _cmd_search(term: str | None, channels: list[str] | None, platform: str | None) -> int:
+def _cmd_search(
+    term: str | None, channels: list[str] | None, platform: str | None
+) -> int:
     """Discover installable models in the channels (repodata-based; channel-agnostic). See search.py."""
     from . import search
+
     return search.search(term, channels, platform)
 
 
@@ -222,13 +300,22 @@ def _cmd_list(prefix: str) -> int:
     if not pointers:
         _err(f"conda model: no models installed in {prefix}")
         _err("  discover installable models:  conda model search")
-        _err("  then install one, e.g.:       conda install -c <channel> qwen2.5-0.5b-gguf")
+        _err(
+            "  then install one, e.g.:       conda install -c <channel> qwen2.5-0.5b-gguf"
+        )
         return 0
     rows = [("MODEL", "FORMAT", "ENGINE", "TASK", "WEIGHTS")]
     for mid, ptr in pointers.items():
         fmt = " ".join(x for x in (ptr.get("format"), ptr.get("quant")) if x) or "?"
-        rows.append((mid, fmt, ptr.get("engine", "?"),
-                     ptr.get("task", "text-generation"), _weights_status(ptr)))
+        rows.append(
+            (
+                mid,
+                fmt,
+                ptr.get("engine", "?"),
+                ptr.get("task", "text-generation"),
+                _weights_status(ptr),
+            )
+        )
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(r)).rstrip())
@@ -244,7 +331,9 @@ def _resolve_model(model: str, pointers: dict[str, dict]) -> dict | None:
     # suffix (qwen2.5-0.5b / phi-3-mini) -- a common mixup. Suggest the id for any known format suffix.
     for suffix in ("-gguf", "-onnx", "-mlx"):
         if model.endswith(suffix) and model[: -len(suffix)] in pointers:
-            _err(f"  did you mean '{model[: -len(suffix)]}'? ('{suffix}' is the package name, not the model)")
+            _err(
+                f"  did you mean '{model[: -len(suffix)]}'? ('{suffix}' is the package name, not the model)"
+            )
             break
     if pointers:
         _err("  installed models: " + ", ".join(sorted(pointers)))
@@ -317,13 +406,21 @@ def _cmd_fetch(prefix: str, models: list[str]) -> int:
         if _weights_present(weights):
             print(f"conda model: {mid} weights present — {weights}")
         else:
-            _err(f"conda model: {mid} weights could not be fetched (offline? re-run online)")
+            _err(
+                f"conda model: {mid} weights could not be fetched (offline? re-run online)"
+            )
             failed += 1
     return 1 if failed else 0
 
 
-def _cmd_run(prefix: str, model: str, text: str = "", image: str | None = None,
-             audio: str | None = None, extra: list[str] | None = None) -> int:
+def _cmd_run(
+    prefix: str,
+    model: str,
+    text: str = "",
+    image: str | None = None,
+    audio: str | None = None,
+    extra: list[str] | None = None,
+) -> int:
     """ONE-SHOT run. Always needs input; the KIND of input is fixed by the model's task:
     text-generation -> prompt text; image-text-to-text -> --image (+ optional prompt); speech-to-text
     -> --audio. No-input is a consistent, task-tailored usage error that names `conda model chat` --
@@ -344,10 +441,18 @@ def _cmd_run(prefix: str, model: str, text: str = "", image: str | None = None,
     task = ptr.get("task", "text-generation")
     handler = _run_handler_for(ptr)
     if handler is None:
-        _err(f"conda model: '{model}' ({task} on '{engine}') is solve/gate-only in this POC.")
-        _err("  Running is wired for: text-generation (llama.cpp GGUF all platforms, MLX on Apple,")
-        _err("  vLLM on a CUDA box), speech-to-text (whisper.cpp), and image-text-to-text (llama.cpp")
-        _err("  vision). onnx installs and gates on hardware but ships no run path here; the pointer's")
+        _err(
+            f"conda model: '{model}' ({task} on '{engine}') is solve/gate-only in this POC."
+        )
+        _err(
+            "  Running is wired for: text-generation (llama.cpp GGUF all platforms, MLX on Apple,"
+        )
+        _err(
+            "  vLLM on a CUDA box), speech-to-text (whisper.cpp), and image-text-to-text (llama.cpp"
+        )
+        _err(
+            "  vision). onnx installs and gates on hardware but ships no run path here; the pointer's"
+        )
         _err("  engine/task fields mean adding one later is a localized change.")
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
@@ -356,18 +461,22 @@ def _cmd_run(prefix: str, model: str, text: str = "", image: str | None = None,
     # input this model wants, and that chat exists) is what the user sees first.
     if task == "speech-to-text":
         if not audio:
-            _err(f"conda model run: '{model}' is a speech-to-text model -- it needs an audio file.")
+            _err(
+                f"conda model run: '{model}' is a speech-to-text model -- it needs an audio file."
+            )
             _err(f"  usage:  conda model run {model} --audio <file.wav|mp3|flac ...>")
             return 2
     elif task == "image-text-to-text":
         if not image:
-            _err(f"conda model run: '{model}' is a vision model -- it needs an image (run is one-shot).")
-            _err(f"  usage:  conda model run {model} --image <file> [\"prompt\"]")
+            _err(
+                f"conda model run: '{model}' is a vision model -- it needs an image (run is one-shot)."
+            )
+            _err(f'  usage:  conda model run {model} --image <file> ["prompt"]')
             return 2
     else:  # text-generation
         if not text:
             _err(f"conda model run: '{model}' needs input (run is one-shot).")
-            _err(f"  text:   conda model run {model} \"your prompt\"")
+            _err(f'  text:   conda model run {model} "your prompt"')
             _err(f"  chat:   conda model chat {model}          (interactive session)")
             _err(f"  serve:  conda model serve {model}         (HTTP endpoint)")
             return 2
@@ -379,7 +488,9 @@ def _cmd_run(prefix: str, model: str, text: str = "", image: str | None = None,
     if not _weights_present(weights):
         _err(f"conda model: weights for '{model}' could not be made present:")
         _err(f"  {weights}")
-        _err("  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)")
+        _err(
+            "  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)"
+        )
         return 1
 
     if task == "speech-to-text":
@@ -412,7 +523,7 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
     handler = _ENGINE_CHAT.get(engine)
     if handler is None:
         _err(f"conda model chat: the '{engine}' engine has no interactive REPL.")
-        _err(f"  one-shot:  conda model run   {model} \"your prompt\"")
+        _err(f'  one-shot:  conda model run   {model} "your prompt"')
         _err(f"  endpoint:  conda model serve {model}     (then use any OpenAI client)")
         return 2
 
@@ -420,14 +531,22 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
     if not _weights_present(weights):
         _err(f"conda model: weights for '{model}' could not be made present:")
         _err(f"  {weights}")
-        _err("  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)")
+        _err(
+            "  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)"
+        )
         return 1
 
     return handler(prefix, weights, extra)
 
 
-def _cmd_serve(prefix: str, model: str, host: str, port: str, api_key: str | None,
-               extra: list[str] | None = None) -> int:
+def _cmd_serve(
+    prefix: str,
+    model: str,
+    host: str,
+    port: str,
+    api_key: str | None,
+    extra: list[str] | None = None,
+) -> int:
     """Start the resolved engine's OpenAI-compatible HTTP server for `model`, in the foreground.
 
     Same resolve->dispatch->hand-off shape as `run`, but the target binary is the engine's own
@@ -447,9 +566,15 @@ def _cmd_serve(prefix: str, model: str, host: str, port: str, api_key: str | Non
     engine = ptr.get("engine", "")
     handler = _ENGINE_SERVERS.get(engine)
     if handler is None:
-        _err(f"conda model: '{model}' uses the '{engine}' engine, which has no serve path in this POC.")
-        _err("  Serving is wired for llama.cpp (GGUF, all platforms), MLX (Apple Silicon), and vLLM")
-        _err("  (a CUDA box). onnx installs and gates on hardware but ships no server hand-off here.")
+        _err(
+            f"conda model: '{model}' uses the '{engine}' engine, which has no serve path in this POC."
+        )
+        _err(
+            "  Serving is wired for llama.cpp (GGUF, all platforms), MLX (Apple Silicon), and vLLM"
+        )
+        _err(
+            "  (a CUDA box). onnx installs and gates on hardware but ships no server hand-off here."
+        )
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
@@ -457,7 +582,9 @@ def _cmd_serve(prefix: str, model: str, host: str, port: str, api_key: str | Non
     if not _weights_present(weights):
         _err(f"conda model: weights for '{model}' could not be made present:")
         _err(f"  {weights}")
-        _err("  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)")
+        _err(
+            "  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)"
+        )
         return 1
 
     return handler(prefix, weights, host, port, api_key, extra)
@@ -473,17 +600,21 @@ def _split_passthrough() -> list[str]:
     parsed prompt (the two agree: the post-`--` tokens are exactly the prompt's suffix)."""
     raw = sys.argv[1:]
     if "--" in raw:
-        return raw[raw.index("--") + 1:]
+        return raw[raw.index("--") + 1 :]
     return []
 
 
 def execute(args: argparse.Namespace) -> int:
     if not getattr(args, "cmd", None):
-        _err("usage: conda model {search,fetch,run,chat,serve,list,info} ...  (try `conda model search`)")
+        _err(
+            "usage: conda model {search,fetch,run,chat,serve,list,info} ...  (try `conda model search`)"
+        )
         return 2
     # search hits the channels, not an installed env -> it must NOT resolve a target prefix.
     if args.cmd == "search":
-        return _cmd_search(args.term, getattr(args, "channels", None), getattr(args, "platform", None))
+        return _cmd_search(
+            args.term, getattr(args, "channels", None), getattr(args, "platform", None)
+        )
     prefix = _target_prefix(args)
     if args.cmd == "fetch":
         return _cmd_fetch(prefix, list(getattr(args, "models", []) or []))
@@ -499,11 +630,24 @@ def execute(args: argparse.Namespace) -> int:
         if extra:
             pt = pt[: len(pt) - len(extra)]
         text = args.prompt_opt if getattr(args, "prompt_opt", None) else " ".join(pt)
-        return _cmd_run(prefix, args.model, text=text, image=args.image, audio=args.audio, extra=extra)
+        return _cmd_run(
+            prefix,
+            args.model,
+            text=text,
+            image=args.image,
+            audio=args.audio,
+            extra=extra,
+        )
     if args.cmd == "chat":
         return _cmd_chat(prefix, args.model, extra=_split_passthrough())
     if args.cmd == "serve":
-        return _cmd_serve(prefix, args.model, args.host, args.port, args.api_key,
-                          extra=_split_passthrough())
+        return _cmd_serve(
+            prefix,
+            args.model,
+            args.host,
+            args.port,
+            args.api_key,
+            extra=_split_passthrough(),
+        )
     _err(f"conda model: unknown subcommand {args.cmd!r}")
     return 2

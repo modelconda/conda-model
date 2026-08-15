@@ -58,7 +58,15 @@ import os
 from conda import plugins
 from conda.core.path_actions import Action
 
-from . import announce, fetch, gc, gpu_mem, search, subcommand, vram_gate  # noqa: F401  (search used via subcommand)
+from . import (  # noqa: F401  (search used via subcommand)
+    announce,
+    fetch,
+    gc,
+    gpu_mem,
+    search,
+    subcommand,
+    vram_gate,
+)
 from .vram_gate import CondaModelMemoryError
 
 log = logging.getLogger(__name__)
@@ -98,7 +106,9 @@ def _vram_gate_post_solve(repodata_fn: str, unlink_precs, link_precs) -> None:
         message = vram_gate.check(link_precs, unlink_precs)
     except Exception:
         # A gate bug must never wedge a solve -> fail open, but leave a trace.
-        log.warning("conda-model: VRAM gate check failed; proceeding without it", exc_info=True)
+        log.warning(
+            "conda-model: VRAM gate check failed; proceeding without it", exc_info=True
+        )
         return
     if message:
         raise CondaModelMemoryError(message)
@@ -135,7 +145,9 @@ class PrefetchWeightsAction(Action):
             # Lead with a newline to break off conda's "Executing transaction" spinner so the live bar
             # below owns its own row. This only pre-warms the shared cache; the first `conda model run`
             # (via ensure_weights) hardlinks it into the env and is a no-op on the download.
-            print(f"\nconda-model: downloading {f.get('model_id', '?')} weights — {fname}{size_note}")
+            print(
+                f"\nconda-model: downloading {f.get('model_id', '?')} weights — {fname}{size_note}"
+            )
             try:
                 fetch.download_to_cache(
                     f["source_url"],

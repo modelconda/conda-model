@@ -1,0 +1,48 @@
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint]
+select = [
+  "E4",
+  "E7",
+  "E9",
+  "F",
+  "FA",
+  "I",
+  "ISC",
+  "RUF100",
+  "T10",
+  "TCH",
+  "UP",
+  "W",
+]
+
+[tool.pixi.workspace]
+channels = ["https://repo.anaconda.com/pkgs/main"]
+platforms = ["linux-64", "osx-arm64", "win-64"]
+
+[tool.pixi.dependencies]
+python = ">=3.10"
+conda = ">=25.5"
+
+[tool.pixi.pypi-dependencies]
+conda-model-runtime = { path = "runtime", editable = true }
+conda-model-plugin = { path = "plugin", editable = true }
+
+[tool.pixi.feature.dev.dependencies]
+pytest = ">=8"
+ruff = ">=0.9"
+
+[tool.pixi.feature.dev.tasks]
+test = { cmd = "pytest", description = "Run focused tests" }
+lint = { cmd = "ruff check runtime plugin tests", description = "Check Python source" }
+format = { cmd = "ruff format runtime plugin tests", description = "Format Python source" }
+format-check = { cmd = "ruff format --check runtime plugin tests", description = "Check Python formatting" }
+check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
+
+[tool.pixi.environments]
+dev = { features = ["dev"] }
