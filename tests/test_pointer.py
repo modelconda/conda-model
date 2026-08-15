@@ -3,6 +3,7 @@ import os
 import runpy
 from copy import deepcopy
 from errno import EXDEV
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -105,10 +106,32 @@ def test_validate_pointer_rejects_unsafe_filename(filename):
         ensure.validate_pointer(pointer)
 
 
+def test_validate_pointer_rejects_lone_unicode_surrogate():
+    pointer = _pointer([_file("\udcff")], weights_subpath="\udcff")
+
+    with pytest.raises(ensure.PointerValidationError, match="valid UTF-8"):
+        ensure.validate_pointer(pointer)
+
+
 def test_validate_pointer_rejects_duplicate_filenames():
     pointer = _pointer([_file(), _file()])
 
     with pytest.raises(ensure.PointerValidationError, match="duplicate filename"):
+        ensure.validate_pointer(pointer)
+
+
+def test_validate_pointer_rejects_pointer_filename_as_weight():
+    pointer = _pointer([_file("conda-model.json")], weights_subpath="conda-model.json")
+
+    with pytest.raises(ensure.PointerValidationError, match="reserved for the pointer"):
+        ensure.validate_pointer(pointer)
+
+
+def test_validate_pointer_rejects_runtime_receipt_prefix():
+    filename = f"{ensure.OWNERSHIP_RECEIPT_PREFIX}user.json"
+    pointer = _pointer([_file(filename)], weights_subpath=filename)
+
+    with pytest.raises(ensure.PointerValidationError, match="ownership prefix"):
         ensure.validate_pointer(pointer)
 
 
@@ -193,15 +216,30 @@ def test_resolver_never_returns_outside_pointer_directory(tmp_path):
         ensure.resolved_weights_path(escaped, str(tmp_path))
 
 
-def test_ensure_rejects_pointer_outside_target_prefix(tmp_path, capsys):
+def test_ensure_rejects_pointer_outside_target_prefix(tmp_path):
     other_prefix = tmp_path / "other"
     pointer_path = (
         other_prefix / "share" / "conda-model" / "example-model" / "conda-model.json"
     )
     _write_pointer(pointer_path, _pointer([]))
 
-    assert ensure.ensure_weights(str(pointer_path), str(tmp_path / "target")) == ""
-    assert "directly beneath" in capsys.readouterr().err
+    with pytest.raises(ensure.PointerValidationError, match="directly beneath"):
+        ensure.ensure_weights(str(pointer_path), str(tmp_path / "target"))
+
+
+def test_ensure_rejects_symlinked_model_directory(tmp_path):
+    prefix = tmp_path / "prefix"
+    model_root = prefix / "share" / "conda-model"
+    outside = tmp_path / "outside" / "example-model"
+    pointer_path = outside / "conda-model.json"
+    _write_pointer(pointer_path, _pointer([]))
+    model_root.mkdir(parents=True)
+    (model_root / "example-model").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ensure.PointerValidationError, match="symlinked components"):
+        ensure.ensure_weights(
+            str(model_root / "example-model" / "conda-model.json"), str(prefix)
+        )
 
 
 def test_load_pointer_rejects_symlink(tmp_path):
@@ -214,7 +252,15 @@ def test_load_pointer_rejects_symlink(tmp_path):
         ensure.load_pointer(str(link))
 
 
-def test_ensure_does_not_follow_destination_symlink(tmp_path, capsys):
+def test_load_pointer_rejects_invalid_utf8(tmp_path):
+    pointer = tmp_path / "conda-model.json"
+    pointer.write_bytes(b"\xff")
+
+    with pytest.raises(ensure.PointerValidationError, match="valid UTF-8"):
+        ensure.load_pointer(str(pointer))
+
+
+def test_ensure_does_not_follow_destination_symlink(tmp_path):
     prefix = tmp_path / "prefix"
     model_dir = prefix / "share" / "conda-model" / "example-model"
     pointer_path = model_dir / "conda-model.json"
@@ -222,9 +268,9 @@ def test_ensure_does_not_follow_destination_symlink(tmp_path, capsys):
     outside = tmp_path / "outside.gguf"
     (model_dir / "model.gguf").symlink_to(outside)
 
-    assert ensure.ensure_weights(str(pointer_path), str(prefix)) == ""
+    with pytest.raises(ensure.ModelMaterializationError, match="symlink destination"):
+        ensure.ensure_weights(str(pointer_path), str(prefix))
     assert not outside.exists()
-    assert "refusing symlink destination" in capsys.readouterr().err
 
 
 def test_cross_filesystem_copy_does_not_follow_predictable_temp_symlink(
@@ -237,6 +283,10 @@ def test_cross_filesystem_copy_does_not_follow_predictable_temp_symlink(
 
     cached = tmp_path / "cached.gguf"
     cached.write_bytes(b"SAFE")
+    pointer = _pointer()
+    pointer["files"][0]["source_sha256"] = sha256(b"SAFE").hexdigest()
+    pointer["files"][0]["size_bytes"] = 4
+    _write_pointer(pointer_path, pointer)
     outside = tmp_path / "outside.gguf"
     predictable = model_dir / f"model.gguf.partial.{os.getpid()}"
     predictable.symlink_to(outside)
@@ -289,3 +339,23 @@ def test_demo_package_builder_uses_runtime_validation():
             files=[_file()],
             multi_file=False,
         )
+
+    assert "rm -rf" not in build_channel["PRE_UNLINK"]
+    assert "rmdir /S" not in build_channel["PRE_UNLINK_BAT"]
+    assert "conda_model_runtime.gc" in build_channel["PRE_UNLINK"]
+    assert "conda_model_runtime.gc" in build_channel["PRE_UNLINK_BAT"]
+
+
+def test_demo_package_builder_places_native_pre_unlink_hooks():
+    build_channel = runpy.run_path(
+        Path(__file__).parents[1] / "scripts" / "build_channel.py"
+    )
+    model_files = build_channel["_model_extra_files"]
+
+    linux = model_files("example-model-pkg", "example-model", b"{}", "linux-64")
+    windows = model_files("example-model-pkg", "example-model", b"{}", "win-64")
+
+    assert "bin/.example-model-pkg-pre-unlink.sh" in linux
+    assert not any(path.endswith(".bat") for path in linux)
+    assert "Scripts/.example-model-pkg-pre-unlink.bat" in windows
+    assert not any(path.endswith(".sh") for path in windows)

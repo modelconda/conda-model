@@ -117,6 +117,11 @@ MODEL         FORMAT       ENGINE           WEIGHTS
 qwen2.5-0.5b  gguf Q4_K_M  llamacpp-engine  present
 ```
 
+The `WEIGHTS` column reports `not fetched` when no declared file is present, `incomplete` when only
+part of the declared set is present or a file has the wrong type or size, `present` when every
+declared file is present with the expected size, and `solve-only` when the pointer declares no
+files. `fetch`, `run`, `chat`, and `serve` verify every file's size and SHA-256 before use.
+
 #### It won't install where it can't run
 
 A GPU-only model transitively requires a GPU; on a machine without one the install is refused at
@@ -169,7 +174,8 @@ packages and managing dependencies.
 ```
 
 Other verbs work the same way — `pixi run conda-model fetch` (prefetch for CI) and
-`pixi run conda-model gc` (reclaim the weights cache; run before `pixi remove`).
+`pixi run conda-model gc` (reclaim the weights cache after removing a model while keeping the
+runtime installed explicitly).
 
 For an experience closer to the plugin's `conda model <verb>`, add a one-line task alias:
 

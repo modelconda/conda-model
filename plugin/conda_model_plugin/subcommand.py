@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import glob
 import os
+import stat
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -75,11 +76,6 @@ __all__ = (
 dispatch.MSG_PREFIX = "conda model"
 
 
-def _weights_present(path: str) -> bool:
-    """Weights may be a single file (GGUF) or a directory (multi-file MLX). Present either way."""
-    return bool(path) and (os.path.isfile(path) or os.path.isdir(path))
-
-
 def _pointer_dir(ptr: dict) -> str:
     """The directory the pointer file lives in (``.../share/conda-model/<id>``), stashed by
     ``_load_pointers``. It is the base every relative weight path resolves against."""
@@ -97,28 +93,54 @@ def _resolved_weights(ptr: dict) -> str:
     return resolved_weights_path(ptr, _pointer_dir(ptr))
 
 
-def _ensure_weights(ptr: dict) -> str:
-    """Lazily materialize the pointer's declared weights (check-first, best-effort), returning the
-    resolved absolute path. This is the run-path fetch: the pointer ships as package content but the
-    weights do not, so the first run of a model downloads + verifies + hardlinks them (a no-op on every
-    later run and whenever a package manager already fetched them natively)."""
+def _files_present(ptr: dict) -> bool:
+    """Whether every declared path is a regular file of the expected size."""
+    pointer_dir = _pointer_dir(ptr)
+    for file in ptr["files"]:
+        try:
+            entry = os.lstat(os.path.join(pointer_dir, file["filename"]))
+        except OSError:
+            return False
+        if not stat.S_ISREG(entry.st_mode) or entry.st_size != file["size_bytes"]:
+            return False
+    return True
+
+
+def _ensure_weights(ptr: dict) -> str | None:
+    """Return fully verified weights, or render one materialization failure."""
     from conda_model_runtime.ensure import ensure_weights
+    from conda_model_runtime.exceptions import (
+        ModelMaterializationError,
+        PointerValidationError,
+    )
 
     p = ptr.get("_pointer_path")
     if not p:
-        return _resolved_weights(ptr)
-    return ensure_weights(p)
+        _err(f"conda model: pointer path missing for '{ptr.get('model_id', '?')}'")
+        return None
+    try:
+        return ensure_weights(p)
+    except (PointerValidationError, ModelMaterializationError, OSError) as exc:
+        _err(
+            f"conda model: failed to materialize weights for "
+            f"'{ptr.get('model_id', '?')}': {exc}"
+        )
+        return None
 
 
 def _weights_status(ptr: dict) -> str:
-    """Human status for the WEIGHTS column. A solve/gate-only model (onnx -- no run handler for its
-    engine/task) fetches no weights on purpose, so a missing-weights label would be a lie -- report
-    'solve-only' for those. For runnable models, weights are now fetched LAZILY on first run, so the
-    pre-run state is the expected 'not fetched' rather than an alarming 'MISSING'. Read-only: this
-    never triggers a download (it resolves the path and checks for it)."""
-    if _run_handler_for(ptr) is None:
+    """Report solve-only, present, incomplete, or not fetched without downloading."""
+    files = ptr.get("files") or []
+    if not files:
         return "solve-only"
-    return "present" if _weights_present(_resolved_weights(ptr)) else "not fetched"
+    if _files_present(ptr):
+        return "present"
+    pointer_dir = _pointer_dir(ptr)
+    if any(
+        os.path.lexists(os.path.join(pointer_dir, file["filename"])) for file in files
+    ):
+        return "incomplete"
+    return "not fetched"
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
@@ -404,12 +426,9 @@ def _cmd_fetch(prefix: str, models: list[str]) -> int:
             print(f"conda model: {mid} is gate/solve-only — no weights to fetch")
             continue
         weights = _ensure_weights(ptr)
-        if _weights_present(weights):
+        if weights is not None:
             print(f"conda model: {mid} weights present — {weights}")
         else:
-            _err(
-                f"conda model: {mid} weights could not be fetched (offline? re-run online)"
-            )
             failed += 1
     return 1 if failed else 0
 
@@ -486,12 +505,9 @@ def _cmd_run(
     # ensure_weights is check-first (no-op once present / if a PM fetched them natively) and shows a
     # live progress bar on a real download; it returns the resolved absolute path.
     weights = _ensure_weights(ptr)
-    if not _weights_present(weights):
-        _err(f"conda model: weights for '{model}' could not be made present:")
-        _err(f"  {weights}")
-        _err(
-            "  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)"
-        )
+    if not weights:
+        if weights is not None:
+            _err(f"conda model: model '{model}' declares no runnable weights")
         return 1
 
     if task == "speech-to-text":
@@ -529,12 +545,9 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
         return 2
 
     weights = _ensure_weights(ptr)  # lazy, check-first materialization on first use
-    if not _weights_present(weights):
-        _err(f"conda model: weights for '{model}' could not be made present:")
-        _err(f"  {weights}")
-        _err(
-            "  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)"
-        )
+    if not weights:
+        if weights is not None:
+            _err(f"conda model: model '{model}' declares no runnable weights")
         return 1
 
     return handler(prefix, weights, extra)
@@ -580,12 +593,9 @@ def _cmd_serve(
         return 1
 
     weights = _ensure_weights(ptr)  # lazy, check-first materialization on first use
-    if not _weights_present(weights):
-        _err(f"conda model: weights for '{model}' could not be made present:")
-        _err(f"  {weights}")
-        _err(
-            "  (offline? the pointer is valid but the weights could not be fetched -- re-run online.)"
-        )
+    if not weights:
+        if weights is not None:
+            _err(f"conda model: model '{model}' declares no runnable weights")
         return 1
 
     return handler(prefix, weights, host, port, api_key, extra)

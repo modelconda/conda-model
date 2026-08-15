@@ -121,6 +121,30 @@ the runtime validator, and readers must support a new version before packages be
 This validator is the first supported definition of version 2. Earlier hand-built PoC artifacts were
 never a published contract and must be rebuilt against it.
 
+### Materialization and failures
+
+Explicit `fetch`, `run`, `chat`, and `serve` operations are strict. They succeed only after every
+declared file exists as a regular file and matches its declared size and SHA-256 digest. Existing
+environment files and shared cache entries are checked before use. A failed download, integrity
+check, or filesystem operation prints one diagnostic to stderr and exits with status 1. Invocation
+errors exit with status 2. Engine exit codes are forwarded after materialization succeeds.
+
+The pre-transaction download is only an optimization. Its failures do not abort package
+installation. The next explicit fetch or run retries and reports the failure.
+
+Downloads use unique staging files and are published atomically. Concurrent downloads of the same
+digest converge on one verified cache entry. Completed files from a partial multi-file download stay
+in place for the next retry, but the model is never launched until every file verifies. A small
+per-file ownership receipt lets cleanup recognize runtime-created copies when the cache is on another
+filesystem and hardlinking is unavailable.
+
+Cache cleanup removes only unreferenced digest-named files from a cache carrying the conda-model
+ownership marker. An unmarked nonempty cache override is not adopted or cleaned. `conda model list`
+and `info` avoid hashing multi-gigabyte files. Their `present` status means every declared file is a
+regular file of the expected size. Explicit fetch and launch operations perform the full digest
+check. An explicit `CONDA_MODEL_CACHE` may be shared by unrelated roots, so automatic cleanup never
+deletes its cache blobs. The user who configured that location manages its retention.
+
 ## 3. The run verb — orchestration, not inference
 
 conda-model does not reimplement inference. Generation is the engine's own binary (`llama-run`,
@@ -160,14 +184,17 @@ The dispatch logic lives in a conda-free package, `conda-model-runtime`
 - `ensure.py` — lazy, idempotent weight materialization (check-first).
 - `fetch.py` — streaming download + sha256 verify + atomic move.
 - `paths.py` — resolves the shared cache and env-local weight paths.
+- `exceptions.py` — public pointer and materialization errors.
+- `gc.py` — ownership-checked cache cleanup.
 - `cli.py` / `bin/conda-model` — the pixi-side front end, activation-independent.
 
-The plugin (`plugin/conda_model_plugin/`) layers conda integration on top via four hooks:
+The plugin (`plugin/conda_model_plugin/`) layers conda integration on top via five hooks:
 
 - `conda_virtual_packages` → exports `__gpu_mem` (`gpu_mem.py`).
+- `conda_post_solves` → refuses a solved model whose reported VRAM is below its floor (`vram_gate.py`).
 - `conda_subcommands` → the `conda model` verb (`subcommand.py`, sharing `runtime`'s `dispatch`).
 - `conda_pre_transaction_actions` → live-progress weights prefetch (`announce.py` + `fetch.py`).
-- `conda_post_commands` → automatic cache GC after `remove`/`uninstall` (`gc.py`).
+- `conda_post_commands` → automatic cache GC after install, update, remove, and uninstall (`gc.py`).
 
 Every engine package depends on `conda-model-runtime`, so the dispatch code is always importable
 whether or not the plugin is installed. That's what lets the exact same packages run under

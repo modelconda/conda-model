@@ -135,7 +135,7 @@ class PrefetchWeightsAction(Action):
         if os.environ.get("CONDA_MODEL_NO_PREFETCH"):
             return
         try:
-            pending = announce.pending_downloads(self.link_precs)
+            pending = announce.pending_downloads(self.link_precs, self.target_prefix)
         except Exception:
             return  # never let discovery failures abort a transaction
         for f in pending:
@@ -153,6 +153,7 @@ class PrefetchWeightsAction(Action):
                     f["source_url"],
                     f["source_sha256"],
                     size,
+                    root=self.target_prefix,
                     filename=f.get("filename"),
                 )
             except Exception:
@@ -201,7 +202,7 @@ def conda_post_commands():
     yield plugins.types.CondaPostCommand(
         name="conda-model-cache-gc",
         action=_gc_action,
-        run_for={"remove", "uninstall"},
+        run_for={"install", "remove", "uninstall", "update"},
     )
 
 

@@ -53,7 +53,10 @@ def pending_downloads(link_precs, root: str | None = None) -> list[dict]:
         mid = meta["model_id"]
         for f in meta["files"]:
             sha = f["source_sha256"]
-            if os.path.exists(fetch.cached_path(sha, root, f.get("filename"))):
+            cached = fetch.cached_path(sha, root, f.get("filename"))
+            if fetch.cache_is_owned(root) and fetch.file_matches(
+                cached, sha, f["size_bytes"]
+            ):
                 continue  # already cached -> nothing to announce
             out.append(
                 {
