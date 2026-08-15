@@ -54,6 +54,7 @@ from conda_model_runtime.dispatch import (  # re-exported so callers/tests keep 
     _TASK_RUNNERS,
     _find_gguf_pair,
     _run_handler_for,
+    _serve_handler_for,
     _strip_llama_cli_banner,
 )
 
@@ -67,6 +68,7 @@ __all__ = (
     "_TASK_RUNNERS",
     "_find_gguf_pair",
     "_run_handler_for",
+    "_serve_handler_for",
     "_strip_llama_cli_banner",
 )
 
@@ -577,17 +579,15 @@ def _cmd_serve(
     if ptr is None:
         return 1
 
+    task = ptr.get("task", "text-generation")
     engine = ptr.get("engine", "")
-    handler = _ENGINE_SERVERS.get(engine)
+    handler = _serve_handler_for(ptr)
     if handler is None:
         _err(
-            f"conda model: '{model}' uses the '{engine}' engine, which has no serve path in this POC."
+            f"conda model: '{model}' ({task} on '{engine}') has no serve path in this POC."
         )
         _err(
-            "  Serving is wired for llama.cpp (GGUF, all platforms), MLX (Apple Silicon), and vLLM"
-        )
-        _err(
-            "  (a CUDA box). onnx installs and gates on hardware but ships no server hand-off here."
+            "  Serving is text-generation only and is wired for llama.cpp, MLX, and vLLM."
         )
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1

@@ -98,6 +98,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/msgpack-python-1.2.1-py314h7354ed3_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/ncurses-6.5-h7934f7d_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/nlohmann_json-3.11.2-h6a678d5_0.conda
+      - conda: https://repo.anaconda.com/pkgs/main/linux-64/nvidia-ml-py-13.610.43-py314h06a4308_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/openssl-3.5.7-h1b28b03_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/packaging-26.2-py314h06a4308_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/pcre2-10.46-hf426167_0.conda
@@ -223,6 +224,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/msgpack-python-1.2.1-py314h50f4ffc_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/ncurses-6.5-hee39554_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/nlohmann_json-3.11.2-h313beb8_0.conda
+      - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/nvidia-ml-py-13.610.43-py314hca03da5_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/openssl-3.5.7-ha0b305a_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/packaging-26.2-py314hca03da5_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/pcre2-10.46-h1dacb4a_0.conda
@@ -263,9 +265,6 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
       - pypi: ./plugin
       - pypi: ./runtime
-      - pypi: https://files.pythonhosted.org/packages/13/37/486d38a173b0b8dce973a3e13c74cf402ed1b8621586b5963bc9efd49a48/pyobjc_core-12.2.2-cp314-cp314-macosx_10_15_universal2.whl
-      - pypi: https://files.pythonhosted.org/packages/1f/1a/b99521999b9f54b89aad928ddff0faad507abfe33bc46599454bfa48a4b2/pyobjc_framework_cocoa-12.2.2-cp314-cp314-macosx_10_15_universal2.whl
-      - pypi: https://files.pythonhosted.org/packages/c7/b0/9458ecf710f5f06e33ec3e614d8f7784cca60c38fe04573b03702fc968d2/pyobjc_framework_metal-12.2.2-cp314-cp314-macosx_10_15_universal2.whl
       win-64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pip-26.1.2-pyh0d26453_0.conda
@@ -324,6 +323,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/menuinst-2.5.2-py314hd7fb8db_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/msgpack-python-1.2.1-py314hd7fb8db_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/nlohmann_json-3.11.2-h6c2663c_0.conda
+      - conda: https://repo.anaconda.com/pkgs/main/win-64/nvidia-ml-py-13.610.43-py314haa95532_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/openssl-3.5.7-hbb43b14_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/packaging-26.2-py314haa95532_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/pcre2-10.46-h5740b90_0.conda
@@ -452,6 +452,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/msgpack-python-1.2.1-py313h7354ed3_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/ncurses-6.5-h7934f7d_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/nlohmann_json-3.11.2-h6a678d5_0.conda
+      - conda: https://repo.anaconda.com/pkgs/main/linux-64/nvidia-ml-py-13.610.43-py313h06a4308_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/openssl-3.5.7-h1b28b03_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/packaging-26.2-py313h06a4308_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/linux-64/pcre2-10.46-hf426167_0.conda
@@ -583,6 +584,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/msgpack-python-1.2.1-py313h50f4ffc_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/ncurses-6.5-hee39554_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/nlohmann_json-3.11.2-h313beb8_0.conda
+      - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/nvidia-ml-py-13.610.43-py313hca03da5_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/openssl-3.5.7-ha0b305a_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/packaging-26.2-py313hca03da5_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/pcre2-10.46-h1dacb4a_0.conda
@@ -627,9 +629,6 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
       - pypi: ./plugin
       - pypi: ./runtime
-      - pypi: https://files.pythonhosted.org/packages/1b/ed/a8bf040caf3704023d74086b7fb96cf4ed2e844e24bd94e5248ba214b700/pyobjc_core-12.2.2-cp313-cp313-macosx_10_13_universal2.whl
-      - pypi: https://files.pythonhosted.org/packages/ba/36/c5c732b4b8e47aab7c988c26a523b3a01f1052721d515243f135a593ab25/pyobjc_framework_metal-12.2.2-cp313-cp313-macosx_10_13_universal2.whl
-      - pypi: https://files.pythonhosted.org/packages/db/e1/5d9b04ebb60042b9cb49adc2d33115e2f2c2e4ff7d548017bfaff8b7f536/pyobjc_framework_cocoa-12.2.2-cp313-cp313-macosx_10_13_universal2.whl
       win-64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pip-26.1.2-pyhc872135_0.conda
@@ -690,6 +689,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/menuinst-2.5.2-py313hd7fb8db_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/msgpack-python-1.2.1-py313hd7fb8db_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/nlohmann_json-3.11.2-h6c2663c_0.conda
+      - conda: https://repo.anaconda.com/pkgs/main/win-64/nvidia-ml-py-13.610.43-py313haa95532_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/openssl-3.5.7-hbb43b14_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/packaging-26.2-py313haa95532_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/pcre2-10.46-h5740b90_0.conda
@@ -2074,6 +2074,36 @@ packages:
   license_family: MIT
   size: 127326
   timestamp: 1680082329609
+- conda: https://repo.anaconda.com/pkgs/main/linux-64/nvidia-ml-py-13.610.43-py313h06a4308_0.conda
+  sha256: c048bade4623ce2a02d1dcb84e8c7caa36ae25d23c3768e58e8e063a374dd7e0
+  md5: 406f5104c046e826bee52a601ae83ea4
+  depends:
+  - python >=3.13,<3.14.0a0
+  - python_abi 3.13.* *_cp313
+  constrains:
+  - pynvml ==9999999999
+  - nvidia-ml ==9999999999
+  license: BSD-3-Clause
+  license_family: BSD
+  purls:
+  - pkg:pypi/nvidia-ml-py?source=project-defined-mapping
+  size: 118967
+  timestamp: 1785251933244
+- conda: https://repo.anaconda.com/pkgs/main/linux-64/nvidia-ml-py-13.610.43-py314h06a4308_0.conda
+  sha256: 41802ffad054fa83f229c349dc7241c53a15188f011581e34755142cccea5232
+  md5: d9618883dc5e4879b309c963df31d9b3
+  depends:
+  - python >=3.14,<3.15.0a0
+  - python_abi 3.14.* *_cp314
+  constrains:
+  - pynvml ==9999999999
+  - nvidia-ml ==9999999999
+  license: BSD-3-Clause
+  license_family: BSD
+  purls:
+  - pkg:pypi/nvidia-ml-py?source=project-defined-mapping
+  size: 120643
+  timestamp: 1785251936511
 - conda: https://repo.anaconda.com/pkgs/main/linux-64/openssl-3.5.7-h1b28b03_0.conda
   sha256: dc81e47be134c1449a1232ace2af3688f7b61666717bc90a25deadc152d6344c
   md5: ae75e695171e5244c01c5548e2d72595
@@ -4277,6 +4307,36 @@ packages:
   license_family: MIT
   size: 128547
   timestamp: 1680082112201
+- conda: https://repo.anaconda.com/pkgs/main/osx-arm64/nvidia-ml-py-13.610.43-py313hca03da5_0.conda
+  sha256: 8dfd40cdc53a0b2e9ce67fafbf39ff7b5bd958d045328979ebc818a0b33fb2f0
+  md5: f932c1ecbbf28cd33410461f275439d2
+  depends:
+  - python >=3.13,<3.14.0a0
+  - python_abi 3.13.* *_cp313
+  constrains:
+  - pynvml ==9999999999
+  - nvidia-ml ==9999999999
+  license: BSD-3-Clause
+  license_family: BSD
+  purls:
+  - pkg:pypi/nvidia-ml-py?source=project-defined-mapping
+  size: 120601
+  timestamp: 1785251839945
+- conda: https://repo.anaconda.com/pkgs/main/osx-arm64/nvidia-ml-py-13.610.43-py314hca03da5_0.conda
+  sha256: 1c26cd89fcf00806c2d316d71b24aa321900fc24c3126aab7023e3af6c09cb59
+  md5: bfebf56e5d12e5fc13233733ba9b1849
+  depends:
+  - python >=3.14,<3.15.0a0
+  - python_abi 3.14.* *_cp314
+  constrains:
+  - nvidia-ml ==9999999999
+  - pynvml ==9999999999
+  license: BSD-3-Clause
+  license_family: BSD
+  purls:
+  - pkg:pypi/nvidia-ml-py?source=project-defined-mapping
+  size: 120187
+  timestamp: 1785251840351
 - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/openssl-3.5.7-ha0b305a_0.conda
   sha256: 950f8630adedc5b1d8c4f0ac89372bece9ee76e38500736cd180d58b36dd0abb
   md5: 1a20c3510082199f0082b8b604366542
@@ -6194,6 +6254,36 @@ packages:
   license_family: MIT
   size: 128841
   timestamp: 1680083671336
+- conda: https://repo.anaconda.com/pkgs/main/win-64/nvidia-ml-py-13.610.43-py313haa95532_0.conda
+  sha256: 240f7afb12a1e88e1e07aa9d2704b6bc36e08eda8c9d9ed429c324f1d3a97eb8
+  md5: 4e3a33b65cf5335662c3fbe80fb91848
+  depends:
+  - python >=3.13,<3.14.0a0
+  - python_abi 3.13.* *_cp313
+  constrains:
+  - pynvml ==9999999999
+  - nvidia-ml ==9999999999
+  license: BSD-3-Clause
+  license_family: BSD
+  purls:
+  - pkg:pypi/nvidia-ml-py?source=project-defined-mapping
+  size: 120067
+  timestamp: 1785252219585
+- conda: https://repo.anaconda.com/pkgs/main/win-64/nvidia-ml-py-13.610.43-py314haa95532_0.conda
+  sha256: 524a5ac8069c0eb05bf6a371d16adf2662719dc852fd2e3311b6790e8e9b955e
+  md5: ae1042d0eb3b6bd4c32b5f95ea7a540b
+  depends:
+  - python >=3.14,<3.15.0a0
+  - python_abi 3.14.* *_cp314
+  constrains:
+  - nvidia-ml ==9999999999
+  - pynvml ==9999999999
+  license: BSD-3-Clause
+  license_family: BSD
+  purls:
+  - pkg:pypi/nvidia-ml-py?source=project-defined-mapping
+  size: 120355
+  timestamp: 1785252360767
 - conda: https://repo.anaconda.com/pkgs/main/win-64/openssl-3.5.7-hbb43b14_0.conda
   sha256: e7ab91ad870e305f8bd926e6a9298096cb1e920cedb48d720b8d4f9580b6291a
   md5: 7048368972da57fe279608c4f21950ac
@@ -7096,48 +7186,8 @@ packages:
   name: conda-model-plugin
   requires_dist:
   - conda-model-runtime
-  - pyobjc-framework-metal ; platform_machine == 'arm64' and sys_platform == 'darwin'
-  requires_python: '>=3.9'
+  - nvidia-ml-py
+  requires_python: '>=3.10'
 - pypi: ./runtime
   name: conda-model-runtime
-  requires_python: '>=3.9'
-- pypi: https://files.pythonhosted.org/packages/13/37/486d38a173b0b8dce973a3e13c74cf402ed1b8621586b5963bc9efd49a48/pyobjc_core-12.2.2-cp314-cp314-macosx_10_15_universal2.whl
-  name: pyobjc-core
-  version: 12.2.2
-  sha256: 2062e8ad30a310441cd022544a897553408bebeaa7820d5edba3c96fd7fd693b
-  requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/1b/ed/a8bf040caf3704023d74086b7fb96cf4ed2e844e24bd94e5248ba214b700/pyobjc_core-12.2.2-cp313-cp313-macosx_10_13_universal2.whl
-  name: pyobjc-core
-  version: 12.2.2
-  sha256: 950bd2d9c74634398c4e3d24ef2f213d4e23d705083697464fa67afedc53c1ad
-  requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/1f/1a/b99521999b9f54b89aad928ddff0faad507abfe33bc46599454bfa48a4b2/pyobjc_framework_cocoa-12.2.2-cp314-cp314-macosx_10_15_universal2.whl
-  name: pyobjc-framework-cocoa
-  version: 12.2.2
-  sha256: 889d7bbd4ba2d4941078bfbbfb882138e51dbead27df006abfe0f2e0d49b5b2e
-  requires_dist:
-  - pyobjc-core>=12.2.2
-  requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/ba/36/c5c732b4b8e47aab7c988c26a523b3a01f1052721d515243f135a593ab25/pyobjc_framework_metal-12.2.2-cp313-cp313-macosx_10_13_universal2.whl
-  name: pyobjc-framework-metal
-  version: 12.2.2
-  sha256: 121e5501f850999982a7cdc3cce04fa48ce5e1005c6757fa696e1d10d960a84f
-  requires_dist:
-  - pyobjc-core>=12.2.2
-  - pyobjc-framework-cocoa>=12.2.2
-  requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/c7/b0/9458ecf710f5f06e33ec3e614d8f7784cca60c38fe04573b03702fc968d2/pyobjc_framework_metal-12.2.2-cp314-cp314-macosx_10_15_universal2.whl
-  name: pyobjc-framework-metal
-  version: 12.2.2
-  sha256: c317b2a3312e5f5d753a554496669815de71c50481ab393d8fc99e63da46db3c
-  requires_dist:
-  - pyobjc-core>=12.2.2
-  - pyobjc-framework-cocoa>=12.2.2
-  requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/db/e1/5d9b04ebb60042b9cb49adc2d33115e2f2c2e4ff7d548017bfaff8b7f536/pyobjc_framework_cocoa-12.2.2-cp313-cp313-macosx_10_13_universal2.whl
-  name: pyobjc-framework-cocoa
-  version: 12.2.2
-  sha256: 600b1723184ca094931330e79355274949965460e23de38628d601b5a967baf9
-  requires_dist:
-  - pyobjc-core>=12.2.2
   requires_python: '>=3.10'

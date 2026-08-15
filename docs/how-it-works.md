@@ -168,8 +168,23 @@ It loads in `base`, so it needs no `conda activate`. The verbs:
 | `fetch` | prefetch + verify weights now (all installed, or named)     |
 | `search`| discover installable models in the configured channels     |
 
-`serve` is deliberately text-generation only — non-text tasks are runnable via `run` but give an
-honest "no serve path" message rather than a fake endpoint.
+`serve` is deliberately text-generation only. Supported speech and vision tasks are runnable through
+`run` and return an honest "no serve path" message rather than a fake endpoint.
+
+The supported command matrix is explicit:
+
+| task                   | engine                  | `run` | `chat` | `serve` |
+|------------------------|-------------------------|-------|--------|---------|
+| text-generation        | `llamacpp-engine`       | yes   | yes    | yes     |
+| text-generation        | `mlx-engine`            | yes   | yes    | yes     |
+| text-generation        | `vllm-engine`           | yes   | no     | yes     |
+| speech-to-text         | `whispercpp-engine`     | yes   | no     | no      |
+| image-text-to-text     | `llamacpp-engine`       | yes   | no     | no      |
+| embedding              | `llamacpp-engine`       | no    | no     | no      |
+| text-generation        | `onnx-engine`           | no    | no     | no      |
+
+Embedding and ONNX packages are solve-only in this POC. An unlisted task and engine pair is refused
+without materializing weights or selecting a replacement engine.
 
 **None of this is required to use a model.** `doc-summarizer` reads the same pointer and calls
 `llama-run` by absolute path on **stock conda, with no plugin** — the run verb is a convenience for
@@ -188,13 +203,24 @@ The dispatch logic lives in a conda-free package, `conda-model-runtime`
 - `gc.py` — ownership-checked cache cleanup.
 - `cli.py` / `bin/conda-model` — the pixi-side front end, activation-independent.
 
-The plugin (`plugin/conda_model_plugin/`) layers conda integration on top via five hooks:
+The plugin (`plugin/conda_model_plugin/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
+entry-point keeps conda-model implementation imports inside hook functions and actions. Each hook
+loads its public payload from `conda.plugins.types` and imports only the implementation it needs:
 
-- `conda_virtual_packages` → exports `__gpu_mem` (`gpu_mem.py`).
-- `conda_post_solves` → refuses a solved model whose reported VRAM is below its floor (`vram_gate.py`).
-- `conda_subcommands` → the `conda model` verb (`subcommand.py`, sharing `runtime`'s `dispatch`).
-- `conda_pre_transaction_actions` → live-progress weights prefetch (`announce.py` + `fetch.py`).
-- `conda_post_commands` → automatic cache GC after install, update, remove, and uninstall (`gc.py`).
+- `conda_virtual_packages` → `CondaVirtualPackage` → exports `__gpu_mem` (`gpu_mem.py`).
+- `conda_post_solves` → `CondaPostSolve` → compatibility VRAM refusal (`vram_gate.py`).
+- `conda_subcommands` → `CondaSubcommand` → the `conda model` verb (`subcommand.py`).
+- `conda_pre_transaction_actions` → `CondaPreTransactionAction` → optional prefetch (`prefetch.py`).
+- `conda_post_commands` → `CondaPostCommand` → automatic cache GC (`gc.py`).
+
+`__gpu_mem` comes from NVML on NVIDIA systems and native Metal on Apple Silicon. If neither detector
+reports a value, the virtual package is absent and the compatibility gate proceeds. When it is
+present, conda-libmamba-solver 26.7 and newer enforce model constraints natively. Solver releases
+before 26.7 and the classic solver use the post-solve compatibility check. Every linked model is
+checked against its new floor, including same-name updates.
+
+Dispatch always uses the pointer's explicit `engine`. It never chooses a replacement. Non-text `run`
+paths require a supported task and engine pair. `serve` accepts text-generation pointers only.
 
 Every engine package depends on `conda-model-runtime`, so the dispatch code is always importable
 whether or not the plugin is installed. That's what lets the exact same packages run under

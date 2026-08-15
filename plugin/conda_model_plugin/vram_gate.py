@@ -1,27 +1,22 @@
 """Enforce a package's ``__gpu_mem >=N`` VRAM floor at transaction time.
 
 WHY THIS EXISTS. The floor is declared in a package's ``constrains`` (never ``depends``) so it stays
-pixi/mamba-safe: a ``constrains`` entry against an ABSENT virtual package is vacuously satisfied, so a
-model still solves where ``__gpu_mem`` isn't reported. The catch (VERIFIED 2026-08-09, libmamba 2.3.2):
-libmamba treats ``constrains`` against a virtual package as a NO-OP -- it enforces ``constrains`` only
-on packages actually pulled into the solve. So the floor is declared correctly but not yet ENFORCED by
-the solver on its own. Until a solver honors constrains-on-virtual-packages, this hook enforces it.
+pixi/mamba-safe. A constraint against an absent virtual package is vacuously satisfied, so a model
+still solves where ``__gpu_mem`` is not reported. Conda-libmamba-solver 26.7 and newer enforce the
+constraint when the virtual package is present. Conda 25.5 with conda-libmamba-solver 25.4 and the
+classic solver do not. This post-solve check is the compatibility fallback for those supported paths.
 
 THE RULE (exactly the spec agreed with the maintainer):
   * VRAM reported AND below the floor  -> FAIL (abort the transaction before anything links).
   * VRAM not reported                  -> PROCEED (the pixi/mamba/plugin-absent case; unknowable != low).
 
-Only NEWLY ADDED packages are gated: a to-link package whose name is also in the unlink set is an
-already-installed package being re-linked (python bump, `conda update`, any env surgery), and refusing
-it would wedge every future transaction in an env that legitimately contains an over-floor model
-(installed via override, or before the host shrank). The floor guards what a transaction introduces,
-not what the env already holds.
+Every linked model is checked against its new floor, including same-name replacements. This matches
+solver-native enforcement in conda-libmamba-solver 26.7 and newer.
 
-This is the SAME reported-and-low-only semantic ``constrains __gpu_mem >=N`` means -- we just run it
-imperatively because the solver doesn't yet. It reads the floor from each package's own ``constrains``
-metadata (fully generic, no per-model knowledge) and the detected VRAM from ``gpu_mem.detect_vram_gib``
-(NVML / Metal, with ``CONDA_OVERRIDE_GPU_MEM`` checked first -- so CI on a memory-less builder can set
-the override to the deployment host's VRAM and resolve the exact build the GPU box will run).
+This is the same reported-and-low-only semantic as ``constrains __gpu_mem >=N``. The compatibility
+check reads the floor from each package's own metadata and the detected VRAM from
+``gpu_mem.detect_vram_gib``. ``CONDA_OVERRIDE_GPU_MEM`` is checked first so CI can resolve for a
+different deployment host.
 
 Under conda WITHOUT this plugin, or under pixi/mamba, the hook never runs -> VRAM is never "reported"
 here -> PROCEED, which matches the rule. So enabling the gate does not break backward compatibility.
@@ -44,7 +39,7 @@ from . import gpu_mem
 class CondaModelMemoryError(CondaError):
     """A to-link model's ``__gpu_mem`` floor exceeds the host's detected GPU memory.
 
-    A conda ``CondaError`` subclass so it aborts the command like any other solve-time refusal, and so
+    A conda ``CondaError`` subclass so it aborts the command like any other pre-install refusal, and so
     conda's CLI prints ``CondaModelMemoryError: <message>`` -- the class name IS the visible prefix
     (conda renders exceptions via ``repr``), carrying the conda-model signal without a redundant text
     tag. The tree-formatted message is built by ``check()``; ``reportable`` stays False (inherited): this
@@ -200,18 +195,13 @@ def check(link_precs, unlink_precs=()) -> str | None:
     Returns None when the transaction is allowed to proceed: either nothing declares a floor, no VRAM
     is reported (unknowable -> proceed), or every declared floor is satisfied by the detected VRAM.
 
-    Only packages NEW to the env are gated: a to-link name that also appears in ``unlink_precs`` is an
-    already-installed package being re-linked (update/downgrade/env surgery), and refusing it would
-    permanently wedge unrelated transactions in an env that already contains an over-floor model.
+    Every linked model is checked against its new floor, including same-name replacements.
     """
     if _gate_disabled():
         return None
 
-    relinked = {prec.name for prec in (unlink_precs or ())}
     floored = [
-        (prec, f)
-        for prec in (link_precs or ())
-        if prec.name not in relinked and (f := _floor_of(prec)) is not None
+        (prec, f) for prec in (link_precs or ()) if (f := _floor_of(prec)) is not None
     ]
     if not floored:
         return None  # nothing to gate
