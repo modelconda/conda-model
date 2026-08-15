@@ -196,6 +196,24 @@ Conda is a package manager for Python that allows for the easy installation of
 packages and managing dependencies.
 ```
 
+## Development
+
+The root Pixi workspace is only for contributing to the plugin and runtime. It is separate from the
+consumer examples in [docs/pixi.md](docs/pixi.md) and from the generated demo channel.
+
+Create the locked development environment and run its checks with:
+
+```bash
+pixi install --locked --environment dev
+pixi run --locked --environment dev check
+```
+
+The `check` task runs Ruff, formatting, and the focused pytest suite. The individual `lint`, `format`,
+`format-check`, and `test` tasks are available in the same environment.
+
+The demo channel remains an ignored build artifact. Build it separately with the Quickstart command
+when working on solver or package integration behavior.
+
 ## Status
 
 This is a POC; the solver enforcement is real and tested (`python scripts/test_poc.py` runs the assertions),

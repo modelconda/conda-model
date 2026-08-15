@@ -167,7 +167,9 @@ def _render_tree(violations, link_precs, have, color) -> str:
         (_requester_chain(prec, link_precs), f"{op}{n}", n)
         for prec, op, n in violations
     ]
-    branches.sort(key=lambda b: (-b[2], b[0]))  # strictest floor first, then name for stability
+    branches.sort(
+        key=lambda b: (-b[2], b[0])
+    )  # strictest floor first, then name for stability
 
     lines: list[str] = []
     for i, (chain, floor_str, _n) in enumerate(branches):
