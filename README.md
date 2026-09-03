@@ -73,7 +73,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE      VERSION  BUILD   ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b-gguf  1.0.0    q4_k_m_3  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b-gguf  1.0.0    q4_k_m_4  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -86,7 +86,7 @@ The solver pulls a compatible engine + the real runtime in one solve:
 ```console
 $ conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b-gguf  channel::qwen2.5-0.5b-gguf-1.0.0-q4_k_m_3
+  qwen2.5-0.5b-gguf  channel::qwen2.5-0.5b-gguf-1.0.0-q4_k_m_4
   llamacpp-engine    channel::llamacpp-engine-0.3.0
   llama.cpp          pkgs/main::llama.cpp-0.0.10241-...
 ```
@@ -125,8 +125,8 @@ files. `fetch`, `run`, `chat`, and `serve` verify every file's size and SHA-256 
 ### Conda — without the plugin
 
 Because the approach is backward compatible, everything installs and runs on stock conda. You lose
-the `conda model` sugar and the `__gpu_mem` gate; discovery uses stock `conda search`, and the
-conda-free `conda-model` CLI (shipped by every engine as `conda-model-runtime`) drives the models:
+the `conda model` sugar and the `__gpu_mem` gate. Discovery uses stock `conda search`, and the
+manager-neutral `cm` command from `conda-model-runtime` drives the models:
 
 ```bash
 conda create -n ml -y --override-channels -c defaults python=3.13
@@ -137,7 +137,7 @@ conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
 ```
 
 ```console
-$ conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+$ cm run qwen2.5-0.5b "In one sentence, what is conda?"
 Conda is a package manager for Python that allows for the easy installation of
 packages and managing dependencies.
 ```
@@ -209,7 +209,7 @@ cleans both locations. This remains a blocker for presenting the artifact as a s
 ## Using pixi
 
 The same packages install under [pixi](https://pixi.sh) with no plugin. Adding a model pulls the
-conda-free `conda-model` CLI into the env, so every verb runs through `pixi run`:
+manager-neutral `cm` command into the environment, so every verb runs through `pixi run`:
 
 ```bash
 pixi search 'qwen*'          # quote the wildcard; pixi matches exact names
@@ -217,13 +217,13 @@ pixi add qwen2.5-0.5b-gguf
 ```
 
 ```console
-$ pixi run conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+$ pixi run cm run qwen2.5-0.5b "In one sentence, what is conda?"
 Conda is a package manager for Python that allows for the easy installation of
 packages and managing dependencies.
 ```
 
-Other verbs work the same way — `pixi run conda-model fetch` (prefetch for CI) and
-`pixi run conda-model gc` (reclaim the weights cache after removing a model while keeping the
+Other verbs work the same way — `pixi run cm fetch` (prefetch for CI) and
+`pixi run cm gc` (reclaim the weights cache after removing a model while keeping the
 runtime installed explicitly).
 
 For an experience closer to the plugin's `conda model <verb>`, add a one-line task alias:
@@ -231,7 +231,7 @@ For an experience closer to the plugin's `conda model <verb>`, add a one-line ta
 ```toml
 # pixi.toml
 [tasks]
-model = "conda-model"   # `pixi run model <verb>` mirrors `conda model <verb>`
+model = "cm"   # `pixi run model <verb>` mirrors `conda model <verb>`
 ```
 
 Discovery stays pixi-native (`pixi search`), and cache GC is manual because pixi runs no uninstall
@@ -240,15 +240,15 @@ hook. Full details and the CI `fetch` pattern: [docs/pixi.md](docs/pixi.md).
 ## Using mamba
 
 Mamba preserves the package, platform, and native `__cuda` constraints. It does not load the conda
-plugin or publish `__gpu_mem`, so the plugin-only VRAM capacity gate is absent. The conda-free
-`conda-model` CLI works the same under mamba:
+plugin or publish `__gpu_mem`, so the plugin-only VRAM capacity gate is absent. The manager-neutral
+`cm` command works the same under mamba:
 
 ```bash
 mamba install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
 ```
 
 ```console
-$ conda-model run qwen2.5-0.5b "In one sentence, what is conda?"
+$ cm run qwen2.5-0.5b "In one sentence, what is conda?"
 Conda is a package manager for Python that allows for the easy installation of
 packages and managing dependencies.
 ```
@@ -320,8 +320,8 @@ things to know precisely:
   packages, so fetching isn't tied to this project's runtime.
 - **Seek adoption in pixi and mamba** so the model-as-dependency pattern is first-class across the
   ecosystem, not conda-only.
-- **Retire the CLI dependency.** Once the standard has propagated, future model packages can drop
-  their dependency on the `conda-model` CLI and rely on the built-in mechanism.
+- **Retire the runtime helper.** Once the standard has propagated, future engine packages can drop
+  their dependency on `conda-model-runtime` and rely on the built-in mechanism.
 
 ## Documentation
 

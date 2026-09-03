@@ -2,9 +2,9 @@
 
 The same packages install under [pixi](https://pixi.sh) — and under mamba — with no conda plugin.
 That matters because it proves the design is a *packaging convention*, not a conda feature:
-resolution, install, and the weights handoff are all ordinary package mechanics. The `conda-model`
-CLI that drives them is a conda-free package (`conda-model-runtime`), so it runs under any of conda,
-mamba, or pixi. This page uses pixi as the worked example.
+resolution, install, and the weights handoff are all ordinary package mechanics. The `cm` command
+that drives them comes from the manager-neutral `conda-model-runtime` package, so it runs under any
+of conda, mamba, or pixi. This page uses pixi as the worked example.
 
 ## What made it manager-agnostic
 
@@ -19,8 +19,8 @@ Two mechanisms were originally conda-only. Both were reworked so a plain `pixi a
   package, which fetches lazily on first use. So the pointer lands as ordinary package content and
   weights materialize on the first run.
 
-`conda-model-runtime` ships a `conda-model` binary that mirrors the plugin's verbs off the *same*
-shared dispatch code. So a one-line task alias reads exactly like the conda side:
+`conda-model-runtime` ships the `cm` command, which mirrors the overlapping plugin verbs using the
+*same* shared dispatch code. So a one-line task alias reads exactly like the conda side:
 
 ```toml
 # pixi.toml
@@ -28,7 +28,7 @@ shared dispatch code. So a one-line task alias reads exactly like the conda side
 "qwen2.5-0.5b-gguf" = "*"
 
 [tasks]
-model = "conda-model"   # `pixi run model <verb>` mirrors `conda model <verb>`
+model = "cm"   # `pixi run model <verb>` mirrors `conda model <verb>`
 ```
 
 ```bash
@@ -39,7 +39,7 @@ pixi run model chat qwen2.5-0.5b                     # interactive REPL
 pixi run model serve qwen2.5-0.5b --port 8080        # OpenAI-compatible endpoint
 ```
 
-The pixi-side CLI supports `run`, `chat`, `serve`, `fetch`, and `gc`. It omits `list`/`info`/`search`
+The `cm` CLI supports `run`, `chat`, `serve`, `fetch`, and `gc`. It omits `list`/`info`/`search`
 — discovery and introspection stay where pixi already does them (see below).
 
 ## Prefetch in CI with `fetch`
@@ -59,7 +59,7 @@ to run time. Point the cache somewhere CI persists between runs with `CONDA_MODE
 
 ## Discovery is pixi-native
 
-There is intentionally no `conda-model search` on the pixi side — use pixi's own `pixi search`, with
+There is intentionally no `cm search` — use pixi's own `pixi search`, with
 two gotchas:
 
 - **Quote the wildcard** (`pixi search 'qwen*'`), or your shell (zsh) tries to glob `qwen*` against
@@ -82,7 +82,7 @@ pixi remove qwen2.5-0.5b-gguf
 pixi run model gc
 ```
 
-Without the explicit dependency, removing the last model may also remove the `conda-model` command.
+Without the explicit dependency, removing the last model may also remove the `cm` command.
 Under conda this is automatic. The plugin's post-command hook reclaims after `conda remove`.
 
 GC only removes digest-named files from a cache carrying the conda-model ownership marker. It
@@ -105,7 +105,7 @@ platforms = ["osx-arm64"]   # your platform here
 "qwen2.5-0.5b-gguf" = "*"
 
 [tasks]
-model = "conda-model"
+model = "cm"
 ```
 
 Then `pixi run model run qwen2.5-0.5b "What is conda?"` from the workspace directory (adjust the

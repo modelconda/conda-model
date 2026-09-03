@@ -2,6 +2,7 @@ import builtins
 import os
 import subprocess
 import sys
+from importlib.metadata import distribution
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -231,4 +232,116 @@ def test_engine_resolver_supports_windows_conda_layout(tmp_path, monkeypatch):
 
 def test_runtime_help_is_a_successful_console_command(capsys):
     assert cli.main(["--help"]) == 0
-    assert "usage: conda-model" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "usage: cm" in output
+    assert "usage: conda-model" not in output
+    for verb in ("fetch", "run", "chat", "serve", "gc"):
+        assert f"cm {verb}" in output
+
+
+def test_runtime_exposes_only_cm_as_a_console_script():
+    scripts = {
+        entry.name
+        for entry in distribution("conda-model-runtime").entry_points
+        if entry.group == "console_scripts"
+    }
+
+    assert scripts == {"cm"}
+
+
+def test_runtime_usage_errors_name_cm(capsys):
+    for argv, expected in (
+        ([], "usage: cm"),
+        (["unknown"], "cm: unknown verb"),
+        (["run"], "usage: cm run"),
+        (["chat"], "usage: cm chat"),
+        (["serve"], "usage: cm serve"),
+    ):
+        assert cli.main(argv) == 2
+        error = capsys.readouterr().err
+        assert expected in error
+        assert "conda-model" not in error
+
+
+def test_runtime_materialization_uses_cm_progress_prefix(monkeypatch):
+    calls = []
+
+    def ensure_weights(pointer, prefix, *, progress_prefix):
+        calls.append((pointer, prefix, progress_prefix))
+        return "/weights"
+
+    monkeypatch.setattr(cli.ensure, "ensure_weights", ensure_weights)
+
+    assert cli._ensure_present("/pointer.json", "/prefix", "model") == "/weights"
+    assert calls == [("/pointer.json", "/prefix", "cm")]
+
+
+def test_runtime_dispatches_supported_verbs(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "_self_prefix", lambda: "/prefix")
+    monkeypatch.setattr(
+        cli,
+        "_cmd_fetch",
+        lambda prefix, models: calls.append(("fetch", prefix, models)) or 10,
+    )
+    monkeypatch.setattr(
+        cli,
+        "_cmd_run",
+        lambda prefix, model, prompt, extra: (
+            calls.append(("run", prefix, model, prompt, extra)) or 11
+        ),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_cmd_chat",
+        lambda prefix, model, extra: calls.append(("chat", prefix, model, extra)) or 12,
+    )
+    monkeypatch.setattr(
+        cli,
+        "_cmd_serve",
+        lambda prefix, model, host, port, api_key, extra: (
+            calls.append(("serve", prefix, model, host, port, api_key, extra)) or 13
+        ),
+    )
+
+    from conda_model_runtime import gc
+
+    monkeypatch.setattr(gc, "_main", lambda argv: calls.append(("gc", argv)) or 14)
+
+    assert cli.main(["fetch", "first", "second"]) == 10
+    assert cli.main(["run", "model", "hello", "world", "--", "--temp", "0.1"]) == 11
+    assert cli.main(["chat", "model", "--", "--top-k", "20"]) == 12
+    assert (
+        cli.main(
+            [
+                "serve",
+                "model",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "9000",
+                "--api-key",
+                "secret",
+                "--",
+                "--parallel",
+                "2",
+            ]
+        )
+        == 13
+    )
+    assert cli.main(["gc", "/prefix"]) == 14
+    assert calls == [
+        ("fetch", "/prefix", ["first", "second"]),
+        ("run", "/prefix", "model", "hello world", ["--temp", "0.1"]),
+        ("chat", "/prefix", "model", ["--top-k", "20"]),
+        (
+            "serve",
+            "/prefix",
+            "model",
+            "0.0.0.0",
+            "9000",
+            "secret",
+            ["--parallel", "2"],
+        ),
+        ("gc", ["/prefix"]),
+    ]

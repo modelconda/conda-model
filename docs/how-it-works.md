@@ -204,7 +204,7 @@ The dispatch logic lives in a conda-free package, `conda-model-runtime`
 - `paths.py` — resolves the shared cache and env-local weight paths.
 - `exceptions.py` — public pointer and materialization errors.
 - `gc.py` — ownership-checked cache cleanup.
-- `cli.py` / `bin/conda-model` — the pixi-side front end, activation-independent.
+- `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
 The plugin (`plugin/conda_model_plugin/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
 entry-point keeps conda-model implementation imports inside hook functions and actions. Each hook
