@@ -225,7 +225,7 @@ it with Python 3.10 and 3.14 on Linux, macOS, and Windows. The full conda infere
 roster in the research catalog is not part of the supported packaging or release path yet. Two
 things to know precisely:
 
-- **Both hardware gates are live. `__cuda` presence is enforced by the stock solver. `__gpu_mem`
+- **Both hardware gates are implemented. `__cuda` presence is enforced by the stock solver. `__gpu_mem`
   capacity is reported by the plugin through NVML on NVIDIA systems and native Metal on Apple
   Silicon.** The VRAM floor is a `constrains` entry. Conda-libmamba-solver 26.7 and newer enforce it
   natively when `__gpu_mem` is present. Solver releases before 26.7 and the classic solver use the
@@ -233,7 +233,9 @@ things to know precisely:
   Every linked model is checked against its new floor, including same-name updates. For CI that
   resolves for a different host, `CONDA_OVERRIDE_GPU_MEM=<GiB>` supplies that host's capacity.
   `CONDA_MODEL_NO_VRAM_GATE=1` bypasses the compatibility check, but it cannot override a
-  solver-native refusal.
+  solver-native refusal. The current CI matrix has no NVIDIA runner. Unit tests exercise the VRAM
+  gate with simulated memory, but live NVML detection, CUDA execution, and vLLM inference are not
+  verified. They remain outside the supported release claim until a current NVIDIA run is recorded.
 - **The canonical model pointer pins every remote byte.** The Qwen weight uses an immutable revision,
   exact byte size, and SHA-256 digest. Package tests do not download it. First use does.
 
