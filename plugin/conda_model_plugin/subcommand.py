@@ -73,7 +73,7 @@ __all__ = (
 )
 
 # The engine->argv hand-off (run/chat/serve) lives in the conda-free `conda_model_runtime.dispatch`
-# so the plugin and the pixi-side `conda-model` CLI share ONE implementation and cannot drift.
+# so the plugin and the manager-neutral `cm` CLI share ONE implementation and cannot drift.
 # Diagnostics from those handlers should name the verb the user typed on THIS side -- `conda model`.
 dispatch.MSG_PREFIX = "conda model"
 

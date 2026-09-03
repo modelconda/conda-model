@@ -564,7 +564,9 @@ def test_runtime_does_not_dispatch_after_materialization_failure(monkeypatch):
     monkeypatch.setattr(
         cli.ensure,
         "ensure_weights",
-        lambda *args: (_ for _ in ()).throw(fetch.ModelMaterializationError("offline")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            fetch.ModelMaterializationError("offline")
+        ),
     )
     monkeypatch.setattr(
         cli.dispatch,
@@ -582,7 +584,7 @@ def test_runtime_does_not_dispatch_runnable_pointer_without_files(monkeypatch):
     monkeypatch.setattr(
         cli, "_load_pointer", lambda prefix, model: ("pointer", pointer)
     )
-    monkeypatch.setattr(cli.ensure, "ensure_weights", lambda *args: "")
+    monkeypatch.setattr(cli.ensure, "ensure_weights", lambda *args, **kwargs: "")
     monkeypatch.setattr(
         cli.dispatch,
         "_run_handler_for",
