@@ -36,6 +36,7 @@ nvidia-ml-py = "*"
 [tool.pixi.pypi-dependencies]
 conda-model-runtime = { path = "runtime", editable = true }
 conda-model-plugin = { path = "plugin", editable = true }
+doc-summarizer = { path = "apps/doc-summarizer", editable = true }
 
 [tool.pixi.feature.dev.dependencies]
 pytest = ">=8"
@@ -43,9 +44,9 @@ ruff = ">=0.9"
 
 [tool.pixi.feature.dev.tasks]
 test = { cmd = "pytest", description = "Run focused tests" }
-lint = { cmd = "ruff check runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Check Python source" }
-format = { cmd = "ruff format runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Format Python source" }
-format-check = { cmd = "ruff format --check runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Check Python formatting" }
+lint = { cmd = "ruff check apps/doc-summarizer runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Check Python source" }
+format = { cmd = "ruff format apps/doc-summarizer runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Format Python source" }
+format-check = { cmd = "ruff format --check apps/doc-summarizer runtime plugin tests scripts/build_recipes.py scripts/test_recipes.py", description = "Check Python formatting" }
 check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
 
 [tool.pixi.feature.package.dependencies]

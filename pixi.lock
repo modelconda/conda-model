@@ -147,6 +147,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tomli-w-1.2.0-pyhd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tzdata-2026c-he532380_0.conda
+      - pypi: ./apps/doc-summarizer
       - pypi: ./plugin
       - pypi: ./runtime
       osx-arm64:
@@ -263,6 +264,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zlib-1.3.2-hb4cf58c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstandard-0.25.0-py314hb3cf4b8_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
+      - pypi: ./apps/doc-summarizer
       - pypi: ./plugin
       - pypi: ./runtime
       win-64:
@@ -366,6 +368,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zlib-1.3.2-h1c6eee0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstandard-0.25.0-py314hb03e5ee_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstd-1.5.7-h56299aa_0.conda
+      - pypi: ./apps/doc-summarizer
       - pypi: ./plugin
       - pypi: ./runtime
   dev:
@@ -505,6 +508,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tomli-w-1.2.0-pyhd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tzdata-2026c-he532380_0.conda
+      - pypi: ./apps/doc-summarizer
       - pypi: ./plugin
       - pypi: ./runtime
       osx-arm64:
@@ -627,6 +631,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zlib-1.3.2-hb4cf58c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstandard-0.25.0-py313hb3cf4b8_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
+      - pypi: ./apps/doc-summarizer
       - pypi: ./plugin
       - pypi: ./runtime
       win-64:
@@ -736,6 +741,7 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zlib-1.3.2-h1c6eee0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstandard-0.25.0-py313hb03e5ee_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstd-1.5.7-h56299aa_0.conda
+      - pypi: ./apps/doc-summarizer
       - pypi: ./plugin
       - pypi: ./runtime
   package:
@@ -8514,6 +8520,11 @@ packages:
   license_family: BSD
   size: 660146
   timestamp: 1758039218319
+- pypi: ./apps/doc-summarizer
+  name: doc-summarizer
+  requires_dist:
+  - conda-model-runtime>=0.1.0
+  requires_python: '>=3.10'
 - pypi: ./plugin
   name: conda-model-plugin
   requires_dist:
