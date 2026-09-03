@@ -219,9 +219,11 @@ The local channel remains an ignored build artifact. See
 
 ## Status
 
-This is a POC. The canonical recipe-built slice is exercised on Linux, macOS, and Windows. The
-broader engine, model, and consumer roster in the research catalog is not part of the supported
-packaging or release path yet. Two things to know precisely:
+This is a POC. CI builds the canonical recipe slice once per operating system, then clean-installs
+it with Python 3.10 and 3.14 on Linux, macOS, and Windows. The full conda inference flow uses Python
+3.13 on `linux-64`, `linux-aarch64`, `win-64`, and `osx-arm64`. The broader engine, model, and consumer
+roster in the research catalog is not part of the supported packaging or release path yet. Two
+things to know precisely:
 
 - **Both hardware gates are live. `__cuda` presence is enforced by the stock solver. `__gpu_mem`
   capacity is reported by the plugin through NVML on NVIDIA systems and native Metal on Apple
