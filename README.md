@@ -20,8 +20,9 @@ pinned by checksum, and reproducible from a lockfile.
 This repo is a POC of exactly that: a **channel of models as conda packages**. Each model package
 ships a small, versioned pointer rather than the weights themselves. Readers validate the pointer
 before fetching and verifying its files on first use. The supported recipe path packages one
-end-to-end slice: the plugin, the conda-free runtime, a llama.cpp engine contract, and a thin Qwen
-0.5B pointer. The wider research catalog remains documented in the [package catalog](docs/packages.md).
+end-to-end package set: the plugin, the conda-free runtime, a llama.cpp engine contract, a thin Qwen
+0.5B pointer, and `doc-summarizer`. The wider research catalog remains documented in the
+[package catalog](docs/packages.md).
 The accepted pointer shape is in the [pointer contract](docs/how-it-works.md#2-the-pointer-file).
 
 It is **intentionally backward compatible** — the packages resolve, install, and run on stock conda
@@ -142,7 +143,7 @@ packages and managing dependencies.
 ```
 
 Hardware constraints remain ordinary package metadata without the plugin. The plugin adds only the
-`__gpu_mem` capacity fact and compatibility check. The canonical Qwen slice declares no VRAM floor
+`__gpu_mem` capacity fact and compatibility check. The canonical Qwen package declares no VRAM floor
 because it can run on CPU.
 
 ## Using pixi
@@ -219,10 +220,11 @@ The local channel remains an ignored build artifact. See
 
 ## Status
 
-This is a POC. CI builds the canonical recipe slice once per operating system, then clean-installs
+This is a POC. CI builds the canonical recipe set once per operating system, then clean-installs
 it with Python 3.10 and 3.14 on Linux, macOS, and Windows. The full conda inference flow uses Python
-3.13 on `linux-64`, `linux-aarch64`, `win-64`, and `osx-arm64`. The broader engine, model, and consumer
-roster in the research catalog is not part of the supported packaging or release path yet. Two
+3.13 on `linux-64`, `linux-aarch64`, `win-64`, and `osx-arm64`. The broader engine, model, and
+remaining consumer roster in the research catalog is not part of the supported packaging or release
+path yet. Two
 things to know precisely:
 
 - **Both hardware gates are implemented. `__cuda` presence is enforced by the stock solver. `__gpu_mem`
