@@ -164,7 +164,7 @@ Download the workflow artifact, extract its tar archive, and run the executable 
 conda. The tar archive preserves the executable bit that GitHub artifact downloads otherwise lose:
 
 ```bash
-tar -xzf doc-summarizer-aarch64-apple-darwin.tar.gz
+tar -xf doc-summarizer-aarch64-apple-darwin.tar
 ./doc-summarizer-aarch64-apple-darwin \
   "Conda manages packages and their dependencies."
 ```
@@ -181,9 +181,30 @@ pixi run --locked --environment package python scripts/test_standalone.py \
   --with-model
 ```
 
+The companion [workflow with model weights](.github/workflows/standalone-offline.yml) adds the
+optional `qwen2.5-0.5b-gguf-weights` package to a second source environment. The current Apple
+Silicon executable is about 518 MB and contains the exact 491,400,032-byte GGUF. Its test stops the
+temporary package server, replaces the pointer URL with an unreachable address, and completes the
+first inference without network access:
+
+```bash
+tar -xf doc-summarizer-offline-aarch64-apple-darwin.tar
+./doc-summarizer-offline-aarch64-apple-darwin \
+  "Conda manages packages and their dependencies."
+```
+
+The two workflows share one build implementation and both call the official conda-ship action pinned
+to 0.9.0. Their short-lived GitHub artifacts are for POC review, not release. Do not publish the
+embedded repository packages until [#7](https://github.com/modelconda/conda-model/issues/7)
+adds the project license. Developer ID signing and notarization are also still required for a macOS
+release.
+
 Deleting the executable does not delete its managed prefix or downloaded model data. The default
-macOS location is `~/Library/Application Support/conda/conda-model-doc-summarizer`. Remove that
-product-specific directory when the standalone application and its data are no longer wanted.
+macOS locations are `~/Library/Application Support/conda/conda-model-doc-summarizer` and the
+separate `conda-model-doc-summarizer-offline` directory. Removing the applicable product directory
+deletes its installed model. For the offline executable, Rattler can also retain the weight package
+in its shared package cache outside that directory. conda-ship 0.9.0 has no uninstall command that
+cleans both locations. This remains a blocker for presenting the artifact as a self-cleaning app.
 
 ## Using pixi
 
@@ -254,6 +275,13 @@ Build and exercise the canonical packages with:
 pixi run --locked --environment package test-channel
 ```
 
+The optional 491 MB package-owned model is built only when requested:
+
+```bash
+pixi run --locked --environment package build-offline-channel
+pixi run --locked --environment package test-offline-channel
+```
+
 The local channel remains an ignored build artifact. See
 [the package authoring guide](docs/package-authoring.md) for the recipe order and pointer rules.
 
@@ -278,7 +306,9 @@ things to know precisely:
   gate with simulated memory, but live NVML detection, CUDA execution, and vLLM inference are not
   verified. They remain outside the supported release claim until a current NVIDIA run is recorded.
 - **The canonical model pointer pins every remote byte.** The Qwen weight uses an immutable revision,
-  exact byte size, and SHA-256 digest. Package tests do not download it. First use does.
+  exact byte size, and SHA-256 digest. Normal package tests do not download it. The opt-in offline
+  workflow packages it for the single-executable POC. The thin package still downloads it on first
+  use.
 
 ## Next steps
 

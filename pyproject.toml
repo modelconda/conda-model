@@ -56,7 +56,9 @@ conda-index = ">=0.12,<0.13"
 
 [tool.pixi.feature.package.tasks]
 build-channel = { cmd = "python scripts/build_recipes.py", description = "Build the canonical local channel" }
+build-offline-channel = { cmd = "python scripts/build_recipes.py --include-model-weights", description = "Build the local channel with packaged Qwen weights" }
 test-channel = { cmd = "python scripts/test_recipes.py", depends-on = ["build-channel"], description = "Test recipe-built packages" }
+test-offline-channel = { cmd = "python scripts/test_recipes.py --include-model-weights", depends-on = ["build-offline-channel"], description = "Test the packaged Qwen weight lifecycle" }
 
 [tool.pixi.environments]
 dev = { features = ["dev"] }
