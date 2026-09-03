@@ -146,6 +146,45 @@ Hardware constraints remain ordinary package metadata without the plugin. The pl
 `__gpu_mem` capacity fact and compatibility check. The canonical Qwen package declares no VRAM floor
 because it can run on CPU.
 
+## Standalone doc-summarizer executable
+
+The canonical `doc-summarizer` application can also be delivered as one executable. The embedded
+artifact contains its locked Python, conda-model runtime, model pointer, and llama.cpp packages. It
+creates a managed user-data prefix on first use, then delegates directly to the packaged
+`doc-summarizer` command.
+
+The [standalone application workflow](.github/workflows/standalone.yml) builds the Apple Silicon
+artifact with conda-ship's GitHub Action. The action and released build tools are both pinned to
+0.9.0. It verifies the release attestations and checksums before embedding the source environment,
+then the workflow stops its temporary package server, verifies the generated checksums and ad hoc
+macOS code signature, and proves a clean offline bootstrap. Developer ID signing and notarization
+remain release work.
+
+Download the workflow artifact, extract its tar archive, and run the executable without Pixi or
+conda. The tar archive preserves the executable bit that GitHub artifact downloads otherwise lose:
+
+```bash
+tar -xzf doc-summarizer-aarch64-apple-darwin.tar.gz
+./doc-summarizer-aarch64-apple-darwin \
+  "Conda manages packages and their dependencies."
+```
+
+This first form is a thin-model executable. Its initial bootstrap needs no package server, but its
+first summary downloads and verifies the pinned 491 MB GGUF. Later summaries reuse that verified
+file. The existing four-platform inference workflow runs the installed application with real
+weights. After downloading the standalone artifact, the same cold and warm check can be repeated
+locally with:
+
+```bash
+pixi run --locked --environment package python scripts/test_standalone.py \
+  --executable ./doc-summarizer-aarch64-apple-darwin \
+  --with-model
+```
+
+Deleting the executable does not delete its managed prefix or downloaded model data. The default
+macOS location is `~/Library/Application Support/conda/conda-model-doc-summarizer`. Remove that
+product-specific directory when the standalone application and its data are no longer wanted.
+
 ## Using pixi
 
 The same packages install under [pixi](https://pixi.sh) with no plugin. Adding a model pulls the
