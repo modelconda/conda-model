@@ -53,6 +53,14 @@ def _installed_pointer(tmp_path: Path, pointer: dict) -> tuple[Path, Path, Path]
     return prefix, model_dir, pointer_path
 
 
+def _write_package_record(prefix: Path, *relative_paths: str) -> None:
+    metadata = prefix / "conda-meta"
+    metadata.mkdir()
+    (metadata / "payload-1.0-0.json").write_text(
+        json.dumps({"files": list(relative_paths)}), encoding="utf-8"
+    )
+
+
 def _response(payload: bytes) -> io.BytesIO:
     return io.BytesIO(payload)
 
@@ -785,6 +793,73 @@ def test_gc_only_reaps_pointerless_files_linked_to_owned_cache(tmp_path):
     assert gc.sweep(prefix) == [str(blob)]
     assert not orphan.exists()
     assert user_file.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("separator", ["/", "\\"])
+def test_gc_preserves_package_owned_replacement_and_discards_stale_receipt(
+    tmp_path, monkeypatch, separator
+):
+    payload = b"verified"
+    file = _file("model.gguf", payload)
+    pointer = _pointer([file])
+    prefix, model_dir, pointer_path = _installed_pointer(tmp_path, pointer)
+    monkeypatch.setattr(
+        fetch.urllib.request, "urlopen", lambda *args, **kwargs: _response(payload)
+    )
+    installed = Path(ensure.ensure_weights(str(pointer_path), str(prefix)))
+    cached = Path(
+        paths.cached_path(file["source_sha256"], str(prefix), file["filename"])
+    )
+    receipt = next(model_dir.glob(f"{ensure.OWNERSHIP_RECEIPT_PREFIX}*.json"))
+
+    replacement = model_dir / "payload.tmp"
+    replacement.write_bytes(payload)
+    os.replace(replacement, installed)
+    record_path = installed.relative_to(prefix).as_posix().replace("/", separator)
+    _write_package_record(prefix, record_path)
+    pointer_path.unlink()
+
+    assert gc.sweep(str(prefix)) == [str(cached)]
+    assert installed.read_bytes() == payload
+    assert not receipt.exists()
+    assert model_dir.exists()
+
+
+def test_gc_preserves_package_owned_hardlink_without_receipt(tmp_path):
+    prefix = tmp_path / "prefix"
+    cache = Path(paths.prepare_cache_dir(str(prefix)))
+    blob = cache / ("a" * 64 + ".gguf")
+    blob.write_bytes(b"blob")
+    model_dir = prefix / "share" / "conda-model" / "payload"
+    model_dir.mkdir(parents=True)
+    installed = model_dir / "model.gguf"
+    os.link(blob, installed)
+    _write_package_record(prefix, installed.relative_to(prefix).as_posix())
+
+    assert gc.sweep(str(prefix)) == []
+    assert installed.read_bytes() == b"blob"
+    assert blob.exists()
+
+
+def test_gc_fails_closed_when_package_records_cannot_be_read(tmp_path):
+    payload = b"verified"
+    file = _file("model.gguf", payload)
+    pointer = _pointer([file])
+    prefix, model_dir, pointer_path = _installed_pointer(tmp_path, pointer)
+    owned = model_dir / file["filename"]
+    owned.write_bytes(payload)
+    receipt = Path(ensure.ownership_receipt_path(str(model_dir), file["filename"]))
+    ensure._write_ownership_receipt(
+        str(model_dir), file["filename"], file["source_sha256"], file["size_bytes"]
+    )
+    metadata = prefix / "conda-meta"
+    metadata.mkdir()
+    (metadata / "broken.json").write_text("not json", encoding="utf-8")
+    pointer_path.unlink()
+
+    assert gc.reap_orphaned_env_weights(str(prefix)) == []
+    assert owned.read_bytes() == payload
+    assert receipt.exists()
 
 
 def test_gc_keeps_receipt_owned_file_when_pointer_reappears(tmp_path, monkeypatch):

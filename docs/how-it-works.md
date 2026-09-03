@@ -136,7 +136,10 @@ Downloads use unique staging files and are published atomically. Concurrent down
 digest converge on one verified cache entry. Completed files from a partial multi-file download stay
 in place for the next retry, but the model is never launched until every file verifies. A small
 per-file ownership receipt lets cleanup recognize runtime-created copies when the cache is on another
-filesystem and hardlinking is unavailable.
+filesystem and hardlinking is unavailable. Installed package records take precedence over those
+receipts and cache hardlinks: cleanup preserves a path tracked in `conda-meta` and discards any stale
+runtime receipt. If package ownership metadata cannot be read safely, environment cleanup retains the
+file instead of guessing.
 
 Cache cleanup removes only unreferenced digest-named files from a cache carrying the conda-model
 ownership marker. An unmarked nonempty cache override is not adopted or cleaned. `conda model list`
