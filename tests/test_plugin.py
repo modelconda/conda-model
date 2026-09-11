@@ -174,6 +174,118 @@ def test_run_dispatch_requires_declared_task_and_engine_pair():
     )
 
 
+def test_install_specs_bare_model_has_no_build_glob():
+    # No flags -> a bare spec so branch-3 build numbers pick the platform default.
+    assert subcommand._install_specs("qwen2.5-0.5b") == ["qwen2.5-0.5b"]
+
+
+def test_install_specs_format_pins_build_glob_and_mutex():
+    assert subcommand._install_specs("qwen2.5-0.5b", fmt="gguf") == [
+        "qwen2.5-0.5b[build=gguf_*]",
+        "model-format=*=gguf",
+    ]
+
+
+def test_install_specs_format_and_quant_strip_underscores():
+    # q4_k_m -> q4km in the build string; the fixed {format}_{quant}_ order is honored.
+    assert subcommand._install_specs("qwen2.5-0.5b", fmt="gguf", quant="q4_k_m") == [
+        "qwen2.5-0.5b[build=gguf_q4km_*]",
+        "model-format=*=gguf",
+    ]
+
+
+def test_install_specs_quant_only_globs_any_format():
+    assert subcommand._install_specs("qwen2.5-0.5b", quant="q8_0") == [
+        "qwen2.5-0.5b[build=*_q80_*]"
+    ]
+
+
+def test_install_specs_engine_selects_canonical_format():
+    assert subcommand._install_specs("qwen2.5-0.5b", engine="llamacpp") == [
+        "qwen2.5-0.5b[build=gguf_*]",
+        "model-format=*=gguf",
+    ]
+    assert subcommand._install_specs("qwen2.5-0.5b", engine="mlx") == [
+        "qwen2.5-0.5b[build=mlx_*]",
+        "model-format=*=mlx",
+    ]
+    # vLLM serves safetensors/gptq; its canonical (first) format is safetensors.
+    assert subcommand._install_specs("qwen2.5-7b", engine="vllm") == [
+        "qwen2.5-7b[build=safetensors_*]",
+        "model-format=*=safetensors",
+    ]
+
+
+def test_install_specs_engine_and_compatible_format_narrows_within_group():
+    assert subcommand._install_specs("qwen2.5-7b", fmt="gptq", engine="vllm") == [
+        "qwen2.5-7b[build=gptq_*]",
+        "model-format=*=gptq",
+    ]
+
+
+def test_install_specs_engine_accepts_common_spellings():
+    assert subcommand._install_specs("qwen2.5-0.5b", engine="llama.cpp") == [
+        "qwen2.5-0.5b[build=gguf_*]",
+        "model-format=*=gguf",
+    ]
+    assert subcommand._install_specs("qwen2.5-0.5b", engine="mlx-engine") == [
+        "qwen2.5-0.5b[build=mlx_*]",
+        "model-format=*=mlx",
+    ]
+
+
+def test_install_specs_contradictory_format_and_engine_raise():
+    import pytest
+
+    with pytest.raises(ValueError, match="contradicts"):
+        subcommand._install_specs("qwen2.5-0.5b", fmt="mlx", engine="llamacpp")
+
+
+def test_install_specs_unknown_engine_raises():
+    import pytest
+
+    with pytest.raises(ValueError, match="unknown engine"):
+        subcommand._install_specs("qwen2.5-0.5b", engine="tensorrt")
+
+
+def test_cmd_install_reports_contradiction_without_solving(monkeypatch):
+    # A contradiction must fail fast with exit 2 and never shell out to conda.
+    monkeypatch.setattr(
+        subcommand.subprocess,
+        "call",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not solve")),
+    )
+    assert (
+        subcommand._cmd_install("/prefix", "qwen2.5-0.5b", "mlx", "llamacpp", None) == 2
+    )
+
+
+def test_cmd_install_shells_stock_conda_install_with_specs(monkeypatch):
+    captured = {}
+
+    def _fake_call(command):
+        captured["command"] = command
+        return 0
+
+    monkeypatch.setattr(subcommand.subprocess, "call", _fake_call)
+    monkeypatch.setattr(subcommand.shutil, "which", lambda name: "/usr/bin/conda")
+
+    rc = subcommand._cmd_install(
+        "/envs/ml", "qwen2.5-0.5b", "gguf", None, "q8_0", extra=["-y"]
+    )
+    assert rc == 0
+    # Passthrough precedes the specs so conda's package positional stays contiguous.
+    assert captured["command"] == [
+        "/usr/bin/conda",
+        "install",
+        "-p",
+        "/envs/ml",
+        "-y",
+        "qwen2.5-0.5b[build=gguf_q80_*]",
+        "model-format=*=gguf",
+    ]
+
+
 def test_plugin_rejects_non_text_serve_before_materialization(monkeypatch):
     pointer = {"task": "image-text-to-text", "engine": "llamacpp-engine"}
     monkeypatch.setattr(

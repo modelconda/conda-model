@@ -6,6 +6,7 @@ spec/BACKLOG.md / spec/09_why_conda_model.md). This is the one piece those docs 
 stateless helper for *running* an already-installed model, plus two read-only introspection verbs.
 
   conda model search [term]              discover INSTALLABLE models in the configured channels
+  conda model install <model> [flags]    sugar over `conda install`: --format/--engine/--quant globs
   conda model fetch [model ...]          prefetch weights now (CI); no args = every installed model
   conda model run   <model> [input...]   ONE-SHOT inference (needs input); dispatch on engine, hand off
   conda model chat  <model>              INTERACTIVE chat REPL (text-generation engines)
@@ -39,12 +40,14 @@ Install and solve remain 100% stock conda; only this convenience run verb is plu
 
 from __future__ import annotations
 
+import argparse
 import glob
 import os
+import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from conda_model_runtime import dispatch
 from conda_model_runtime.dispatch import (  # re-exported so callers/tests keep importing them here
@@ -57,9 +60,6 @@ from conda_model_runtime.dispatch import (  # re-exported so callers/tests keep 
     _serve_handler_for,
     _strip_llama_cli_banner,
 )
-
-if TYPE_CHECKING:
-    import argparse
 
 __all__ = (
     "_ENGINE_CHAT",
@@ -145,10 +145,117 @@ def _weights_status(ptr: dict) -> str:
     return "not fetched"
 
 
+# `conda model install` is pure client-side sugar over the Phase-1 MatchSpecs: it translates
+# --format/--engine/--quant into the same build-string globs branches 1-5 publish and hands them to
+# stock `conda install`. It changes no repodata and resolves to the exact packages already on the
+# channel. Each engine serves a fixed set of weight FORMATS (the format->engine edge the model
+# packages already declare); --engine picks that group and --format narrows within it.
+_ENGINE_FORMATS: dict[str, tuple[str, ...]] = {
+    "llamacpp": ("gguf",),
+    "mlx": ("mlx",),
+    "vllm": ("safetensors", "gptq"),
+}
+# Accept the common spellings a user might type for an engine.
+_ENGINE_ALIASES: dict[str, str] = {
+    "llamacpp": "llamacpp",
+    "llama.cpp": "llamacpp",
+    "llamacpp-engine": "llamacpp",
+    "llama-cpp": "llamacpp",
+    "mlx": "mlx",
+    "mlx-engine": "mlx",
+    "vllm": "vllm",
+    "vllm-engine": "vllm",
+}
+
+
+def _normalize_engine(engine: str) -> str:
+    """Map an engine spelling to its canonical key, or raise ValueError for an unknown engine."""
+    key = _ENGINE_ALIASES.get(engine.strip().lower())
+    if key is None:
+        known = ", ".join(sorted(_ENGINE_FORMATS))
+        raise ValueError(f"unknown engine '{engine}' (known engines: {known})")
+    return key
+
+
+def _resolve_format(fmt: str | None, engine: str | None) -> str | None:
+    """Reconcile --format and --engine into a single weight format (or None if neither is given).
+
+    --engine selects the format group it serves; --format narrows within it. Giving both a format
+    and an engine that cannot serve it is a contradiction (ValueError)."""
+    if engine is not None:
+        allowed = _ENGINE_FORMATS[_normalize_engine(engine)]
+        if fmt is not None:
+            if fmt not in allowed:
+                raise ValueError(
+                    f"--format {fmt} contradicts --engine {engine} "
+                    f"(that engine serves: {', '.join(allowed)})"
+                )
+            return fmt
+        # No explicit format: default to the engine's canonical (first) format.
+        return allowed[0]
+    return fmt
+
+
+def _build_glob(fmt: str | None, quant_token: str | None) -> str | None:
+    """The build-string glob for a (format, quant) pair, honoring the fixed {format}_{quant}_ order."""
+    if fmt and quant_token:
+        return f"{fmt}_{quant_token}_*"
+    if fmt:
+        return f"{fmt}_*"
+    if quant_token:
+        return f"*_{quant_token}_*"
+    return None
+
+
+def _install_specs(
+    model: str,
+    fmt: str | None = None,
+    engine: str | None = None,
+    quant: str | None = None,
+) -> list[str]:
+    """Translate a model + optional --format/--engine/--quant into MatchSpecs for `conda install`.
+
+    No flags -> a bare `<model>` (branch-3 build numbers pick the platform default). A resolved
+    format also pins the env-wide `model-format` mutex so any other model in the env agrees. The
+    quant token strips underscores to match the build string (q4_k_m -> q4km)."""
+    resolved_fmt = _resolve_format(fmt, engine)
+    quant_token = quant.replace("_", "") if quant else None
+    glob_spec = _build_glob(resolved_fmt, quant_token)
+    specs = [f"{model}[build={glob_spec}]"] if glob_spec else [model]
+    if resolved_fmt:
+        specs.append(f"model-format=*={resolved_fmt}")
+    return specs
+
+
+def _cmd_install(
+    prefix: str,
+    model: str,
+    fmt: str | None,
+    engine: str | None,
+    quant: str | None,
+    extra: list[str] | None = None,
+) -> int:
+    """Resolve the sugar flags to MatchSpecs and shell to stock `conda install` in the target env."""
+    extra = extra or []
+    try:
+        specs = _install_specs(model, fmt, engine, quant)
+    except ValueError as exc:
+        _err(f"conda model install: {exc}")
+        return 2
+    conda = shutil.which("conda")
+    command = (
+        [conda, "install"] if conda else [sys.executable, "-m", "conda", "install"]
+    )
+    # Passthrough (channels/flags forwarded after `--`) goes BEFORE the model specs so conda's single
+    # nargs="*" package positional stays contiguous -- argparse cannot split it across optionals.
+    command += ["-p", prefix, *extra, *specs]
+    return subprocess.call(command)
+
+
 def configure_parser(parser: argparse.ArgumentParser) -> None:
-    """Add the search/run/chat/serve/list/info sub-verbs. Each takes conda-standard -n/-p selectors."""
+    """Add the search/install/run/chat/serve/list/info sub-verbs. Each takes conda-standard -n/-p."""
     sub = parser.add_subparsers(
-        dest="cmd", metavar="{search,fetch,run,chat,serve,list,info}"
+        dest="cmd", metavar="{search,install,fetch,run,chat,serve,list,info}"
     )
 
     def _add_target(p: argparse.ArgumentParser) -> None:
@@ -182,6 +289,42 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         metavar="SUBDIR",
         help="search this platform subdir instead of the host's (e.g. linux-64)",
     )
+
+    p_install = sub.add_parser(
+        "install",
+        help="install a model, translating --format/--engine/--quant to a build-string MatchSpec",
+        epilog="Pure sugar over stock `conda install`: `conda model install qwen2.5-0.5b "
+        "--format gguf --quant q8_0` resolves to `qwen2.5-0.5b[build=gguf_q80_*]`. No flags "
+        "installs the platform default. Anything after a `--` is forwarded verbatim to "
+        "`conda install` (e.g. `-- -y`).",
+    )
+    _add_target(p_install)
+    p_install.add_argument("model", help="model name (see `conda model search`)")
+    p_install.add_argument(
+        "--format",
+        dest="format",
+        default=None,
+        metavar="FORMAT",
+        help="weight format to select (e.g. gguf, mlx, safetensors)",
+    )
+    p_install.add_argument(
+        "--engine",
+        dest="engine",
+        default=None,
+        metavar="ENGINE",
+        help="engine to target (llamacpp, mlx, vllm); selects that engine's format group",
+    )
+    p_install.add_argument(
+        "--quant",
+        dest="quant",
+        default=None,
+        metavar="QUANT",
+        help="quantization to select (e.g. q4_k_m, q8_0, 4bit)",
+    )
+    # Absorb any post-`--` tokens so conda's strict parser does not reject them (same trick as
+    # `run`'s nargs="*" prompt); the real passthrough slice is recovered from argv by
+    # _split_passthrough and forwarded verbatim to `conda install`.
+    p_install.add_argument("_passthrough", nargs="*", help=argparse.SUPPRESS)
 
     p_run = sub.add_parser(
         "run",
@@ -612,7 +755,8 @@ def _split_passthrough() -> list[str]:
 def execute(args: argparse.Namespace) -> int:
     if not getattr(args, "cmd", None):
         _err(
-            "usage: conda model {search,fetch,run,chat,serve,list,info} ...  (try `conda model search`)"
+            "usage: conda model {search,install,fetch,run,chat,serve,list,info} ...  "
+            "(try `conda model search`)"
         )
         return 2
     # search hits the channels, not an installed env -> it must NOT resolve a target prefix.
@@ -621,6 +765,15 @@ def execute(args: argparse.Namespace) -> int:
             args.term, getattr(args, "channels", None), getattr(args, "platform", None)
         )
     prefix = _target_prefix(args)
+    if args.cmd == "install":
+        return _cmd_install(
+            prefix,
+            args.model,
+            getattr(args, "format", None),
+            getattr(args, "engine", None),
+            getattr(args, "quant", None),
+            extra=_split_passthrough(),
+        )
     if args.cmd == "fetch":
         return _cmd_fetch(prefix, list(getattr(args, "models", []) or []))
     if args.cmd == "list":

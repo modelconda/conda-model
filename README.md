@@ -91,6 +91,27 @@ The following NEW packages will be INSTALLED:
   llama.cpp        pkgs/main::llama.cpp-0.0.10241-...
 ```
 
+The bare name lands on the platform default (mlx on Apple Silicon, gguf elsewhere) via build
+number. Pick a specific format/quant with a build bracket, e.g.
+`conda install "qwen2.5-0.5b[build=gguf_q80_*]"`.
+
+##### Optional sugar: `conda model install`
+
+`conda model install` is **pure client-side sugar** over the same packages — it translates
+`--format`/`--engine`/`--quant` into the build-string MatchSpec and hands it to stock `conda
+install` (no repodata changes, resolves to the exact builds above):
+
+| Command | Resolves to |
+|---|---|
+| `conda model install qwen2.5-0.5b` | the platform default build |
+| `conda model install qwen2.5-0.5b --format gguf` | `qwen2.5-0.5b[build=gguf_*]` |
+| `conda model install qwen2.5-0.5b --format gguf --quant q8_0` | `qwen2.5-0.5b[build=gguf_q80_*]` |
+| `conda model install qwen2.5-0.5b --engine mlx` | `qwen2.5-0.5b[build=mlx_*]` |
+| `conda model install qwen2.5-7b --format safetensors --engine vllm` | `qwen2.5-7b[build=safetensors_*]` |
+
+A resolved format also pins the env-wide `model-format` mutex so every model in the environment
+shares one format; giving a `--format` an `--engine` cannot serve is a fast client-side error.
+
 #### 5. Run it by name
 
 Weights fetch + verify on first use, then hand off to the engine:
