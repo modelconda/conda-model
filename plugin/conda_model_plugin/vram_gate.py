@@ -88,7 +88,7 @@ def _requester_chain(prec, link_precs) -> list[str]:
     """Names from a top-level requested package down to ``prec``, e.g. ``[doc-summarizer, qwen…]``.
 
     The VRAM floor usually rides a MODEL that the user pulled in *transitively* (``conda install
-    doc-summarizer`` -> the tool depends on ``qwen2.5-0.5b-gguf``, and the floor is on the model, not
+    doc-summarizer`` -> the tool depends on ``qwen2.5-0.5b``, and the floor is on the model, not
     the tool). To explain the refusal the way conda's own conflict tree does, we surface that 2nd-order
     edge instead of naming a package the user never typed.
 

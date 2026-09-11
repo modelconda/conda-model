@@ -12,7 +12,7 @@ model install leaves on disk, and the **run verb** that turns a model name into 
 Everything is an ordinary conda package. There is no `conda model` logic in the solve at all — it's
 the stock libmamba solver reading normal metadata.
 
-- **Model packages** (`qwen2.5-0.5b-gguf`, `qwen2.5-7b-gptq`, …) carry no weights — just a small
+- **Model packages** (`qwen2.5-0.5b`, `qwen2.5-7b-gptq`, …) carry no weights — just a small
   pointer file (see below) and `depends` edges to a compatible engine.
 - **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `whispercpp-engine`,
   `onnx-engine`) depend on the real runtime (`llama.cpp`, `vllm`, …) and declare their hardware

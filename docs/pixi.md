@@ -25,7 +25,7 @@ Two mechanisms were originally conda-only. Both were reworked so a plain `pixi a
 ```toml
 # pixi.toml
 [dependencies]
-"qwen2.5-0.5b-gguf" = "*"
+"qwen2.5-0.5b" = "*"
 
 [tasks]
 model = "cm"   # `pixi run model <verb>` mirrors `conda model <verb>`
@@ -33,7 +33,7 @@ model = "cm"   # `pixi run model <verb>` mirrors `conda model <verb>`
 
 ```bash
 pixi search 'qwen*'                                 # discover — see the note below
-pixi add qwen2.5-0.5b-gguf                           # solve succeeds (VRAM floor is a no-op here)
+pixi add qwen2.5-0.5b                           # solve succeeds (VRAM floor is a no-op here)
 pixi run model run  qwen2.5-0.5b "What is conda?"    # lazy-fetches, then generates
 pixi run model chat qwen2.5-0.5b                     # interactive REPL
 pixi run model serve qwen2.5-0.5b --port 8080        # OpenAI-compatible endpoint
@@ -65,7 +65,7 @@ two gotchas:
 - **Quote the wildcard** (`pixi search 'qwen*'`), or your shell (zsh) tries to glob `qwen*` against
   local files and aborts before pixi runs.
 - **pixi matches exact names**, so the `*` is required for a broad search (bare `qwen` errors with
-  "please use a wildcard"). `pixi search qwen2.5-0.5b-gguf` (exact name) lists every build — i.e.
+  "please use a wildcard"). `pixi search qwen2.5-0.5b` (exact name) lists every build — i.e.
   every quant.
 
 Run it inside the workspace (or pass `-c ./channel`) so the local channel is in scope.
@@ -78,7 +78,7 @@ remove the model, then run GC:
 
 ```bash
 pixi add conda-model-runtime
-pixi remove qwen2.5-0.5b-gguf
+pixi remove qwen2.5-0.5b
 pixi run model gc
 ```
 
@@ -102,7 +102,7 @@ channels = ["./channel", "https://repo.anaconda.com/pkgs/main"]
 platforms = ["osx-arm64"]   # your platform here
 
 [dependencies]
-"qwen2.5-0.5b-gguf" = "*"
+"qwen2.5-0.5b" = "*"
 
 [tasks]
 model = "cm"
