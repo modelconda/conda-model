@@ -155,7 +155,7 @@ creates a managed user-data prefix on first use, then delegates directly to the 
 
 The [standalone application workflow](.github/workflows/standalone.yml) builds the Apple Silicon
 artifact with conda-ship's GitHub Action. The action and released build tools are both pinned to
-0.9.0. It verifies the release attestations and checksums before embedding the source environment,
+0.9.1. It verifies the release attestations and checksums before embedding the source environment,
 then the workflow stops its temporary package server, verifies the generated checksums and ad hoc
 macOS code signature, and proves a clean offline bootstrap. Developer ID signing and notarization
 remain release work.
@@ -194,7 +194,7 @@ tar -xf doc-summarizer-offline-aarch64-apple-darwin.tar
 ```
 
 The two workflows share one build implementation and both call the official conda-ship action pinned
-to 0.9.0. Their short-lived GitHub artifacts are for POC review, not release. Do not publish the
+to 0.9.1. Their short-lived GitHub artifacts are for POC review, not release. Do not publish the
 embedded repository packages until [#7](https://github.com/modelconda/conda-model/issues/7)
 adds the project license. Developer ID signing and notarization are also still required for a macOS
 release.
@@ -203,7 +203,7 @@ Deleting the executable does not delete its managed prefix or downloaded model d
 macOS locations are `~/Library/Application Support/conda/conda-model-doc-summarizer` and the
 separate `conda-model-doc-summarizer-offline` directory. Removing the applicable product directory
 deletes its installed model. For the offline executable, Rattler can also retain the weight package
-in its shared package cache outside that directory. conda-ship 0.9.0 has no uninstall command that
+in its shared package cache outside that directory. conda-ship 0.9.1 has no uninstall command that
 cleans both locations. This remains a blocker for presenting the artifact as a self-cleaning app.
 
 ## Using pixi
