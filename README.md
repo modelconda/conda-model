@@ -109,8 +109,17 @@ install` (no repodata changes, resolves to the exact builds above):
 | `conda model install qwen2.5-0.5b --engine mlx` | `qwen2.5-0.5b[build=mlx_*]` |
 | `conda model install qwen2.5-7b --format safetensors --engine vllm` | `qwen2.5-7b[build=safetensors_*]` |
 
-A resolved format also pins the env-wide `model-format` mutex so every model in the environment
-shares one format; giving a `--format` an `--engine` cannot serve is a fast client-side error.
+The common conda-install flags are first-class and forwarded — no `--` needed:
+
+```bash
+conda model install qwen2.5-0.5b --format gguf -c ./channel -c defaults -y
+conda model install qwen2.5-0.5b --engine mlx --dry-run
+```
+
+`-c/--channel` (repeatable), `--override-channels`, `-y/--yes`, and `--dry-run` pass straight through
+to `conda install`; anything after a `--` is still forwarded verbatim for the rarer flags. A resolved
+format also pins the env-wide `model-format` mutex so every model in the environment shares one
+format; giving a `--format` an `--engine` cannot serve is a fast client-side error.
 
 #### 5. Run it by name
 
