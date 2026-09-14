@@ -233,6 +233,10 @@ def _cmd_install(
     fmt: str | None,
     engine: str | None,
     quant: str | None,
+    channels: list[str] | None = None,
+    override_channels: bool = False,
+    yes: bool = False,
+    dry_run: bool = False,
     extra: list[str] | None = None,
 ) -> int:
     """Resolve the sugar flags to MatchSpecs and shell to stock `conda install` in the target env."""
@@ -246,9 +250,19 @@ def _cmd_install(
     command = (
         [conda, "install"] if conda else [sys.executable, "-m", "conda", "install"]
     )
-    # Passthrough (channels/flags forwarded after `--`) goes BEFORE the model specs so conda's single
-    # nargs="*" package positional stays contiguous -- argparse cannot split it across optionals.
-    command += ["-p", prefix, *extra, *specs]
+    command += ["-p", prefix]
+    for channel in channels or []:
+        command += ["-c", channel]
+    if override_channels:
+        command.append("--override-channels")
+    if yes:
+        command.append("-y")
+    if dry_run:
+        command.append("--dry-run")
+    # All optionals (first-class flags + any post-`--` passthrough) go BEFORE the model specs so
+    # conda's single nargs="*" package positional stays contiguous -- argparse cannot split it
+    # across optionals.
+    command += [*extra, *specs]
     return subprocess.call(command)
 
 
@@ -294,9 +308,10 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "install",
         help="install a model, translating --format/--engine/--quant to a build-string MatchSpec",
         epilog="Pure sugar over stock `conda install`: `conda model install qwen2.5-0.5b "
-        "--format gguf --quant q8_0` resolves to `qwen2.5-0.5b[build=gguf_q80_*]`. No flags "
-        "installs the platform default. Anything after a `--` is forwarded verbatim to "
-        "`conda install` (e.g. `-- -y`).",
+        "--format gguf --quant q8_0 -c ./channel` resolves to "
+        "`qwen2.5-0.5b[build=gguf_q80_*]`. No selection flags installs the platform default. "
+        "The common conda-install flags (-c, --override-channels, -y, --dry-run) are first-class "
+        "and forwarded; anything after a `--` is also forwarded verbatim for the long tail.",
     )
     _add_target(p_install)
     p_install.add_argument("model", help="model name (see `conda model search`)")
@@ -321,9 +336,37 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         metavar="QUANT",
         help="quantization to select (e.g. q4_k_m, q8_0, 4bit)",
     )
-    # Absorb any post-`--` tokens so conda's strict parser does not reject them (same trick as
-    # `run`'s nargs="*" prompt); the real passthrough slice is recovered from argv by
-    # _split_passthrough and forwarded verbatim to `conda install`.
+    # First-class conda-install flags so channels/confirmation don't have to ride the `--` tail.
+    p_install.add_argument(
+        "-c",
+        "--channel",
+        action="append",
+        dest="channels",
+        metavar="CHANNEL",
+        help="channel to search (repeatable); forwarded to conda install",
+    )
+    p_install.add_argument(
+        "--override-channels",
+        action="store_true",
+        dest="override_channels",
+        help="do not search default/.condarc channels (forwarded to conda install)",
+    )
+    p_install.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        dest="yes",
+        help="do not ask for confirmation (forwarded to conda install)",
+    )
+    p_install.add_argument(
+        "--dry-run",
+        action="store_true",
+        dest="dry_run",
+        help="only display what would be done (forwarded to conda install)",
+    )
+    # Absorb any remaining post-`--` tokens so conda's strict parser does not reject them (same trick
+    # as `run`'s nargs="*" prompt); the real passthrough slice is recovered from argv by
+    # _split_passthrough and forwarded verbatim to `conda install` for flags without a first-class arg.
     p_install.add_argument("_passthrough", nargs="*", help=argparse.SUPPRESS)
 
     p_run = sub.add_parser(
@@ -772,6 +815,10 @@ def execute(args: argparse.Namespace) -> int:
             getattr(args, "format", None),
             getattr(args, "engine", None),
             getattr(args, "quant", None),
+            channels=getattr(args, "channels", None),
+            override_channels=getattr(args, "override_channels", False),
+            yes=getattr(args, "yes", False),
+            dry_run=getattr(args, "dry_run", False),
             extra=_split_passthrough(),
         )
     if args.cmd == "fetch":

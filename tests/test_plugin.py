@@ -286,6 +286,81 @@ def test_cmd_install_shells_stock_conda_install_with_specs(monkeypatch):
     ]
 
 
+def test_cmd_install_forwards_first_class_flags(monkeypatch):
+    captured = {}
+
+    def _fake_call(command):
+        captured["command"] = command
+        return 0
+
+    monkeypatch.setattr(subcommand.subprocess, "call", _fake_call)
+    monkeypatch.setattr(subcommand.shutil, "which", lambda name: "/usr/bin/conda")
+
+    rc = subcommand._cmd_install(
+        "/envs/ml",
+        "qwen2.5-0.5b",
+        "gguf",
+        None,
+        None,
+        channels=["./channel", "defaults"],
+        override_channels=True,
+        yes=True,
+        dry_run=True,
+    )
+    assert rc == 0
+    # First-class flags are emitted (channels repeated, then the store_true flags), all BEFORE the
+    # specs so conda's package positional stays contiguous.
+    assert captured["command"] == [
+        "/usr/bin/conda",
+        "install",
+        "-p",
+        "/envs/ml",
+        "-c",
+        "./channel",
+        "-c",
+        "defaults",
+        "--override-channels",
+        "-y",
+        "--dry-run",
+        "qwen2.5-0.5b[build=gguf_*]",
+        "model-format=*=gguf",
+    ]
+
+
+def test_cmd_install_first_class_flags_precede_passthrough_and_specs(monkeypatch):
+    # Both a first-class channel and a post-`--` passthrough token land before the specs, in order.
+    captured = {}
+
+    def _fake_call(command):
+        captured["command"] = command
+        return 0
+
+    monkeypatch.setattr(subcommand.subprocess, "call", _fake_call)
+    monkeypatch.setattr(subcommand.shutil, "which", lambda name: "/usr/bin/conda")
+
+    rc = subcommand._cmd_install(
+        "/envs/ml",
+        "qwen2.5-0.5b",
+        None,
+        None,
+        None,
+        channels=["./channel"],
+        extra=["--repodata-fn", "repodata.json"],
+    )
+    assert rc == 0
+    assert captured["command"] == [
+        "/usr/bin/conda",
+        "install",
+        "-p",
+        "/envs/ml",
+        "-c",
+        "./channel",
+        "--repodata-fn",
+        "repodata.json",
+        "qwen2.5-0.5b",
+    ]
+
+
 def test_plugin_rejects_non_text_serve_before_materialization(monkeypatch):
     pointer = {"task": "image-text-to-text", "engine": "llamacpp-engine"}
     monkeypatch.setattr(
