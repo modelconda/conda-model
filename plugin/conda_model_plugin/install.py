@@ -31,6 +31,10 @@ _ENGINE_ALIASES: dict[str, str] = {
 
 
 def _resolve_format(fmt: str | None, engine: str | None) -> str | None:
+    if fmt is not None:
+        fmt = fmt.strip().lower()
+        if not fmt:
+            raise ArgumentError("--format must not be empty")
     if engine is None:
         return fmt
     key = _ENGINE_ALIASES.get(engine.strip().lower())
