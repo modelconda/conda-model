@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 from argparse import ArgumentParser
+from typing import TYPE_CHECKING
 
 import pytest
 from conda.base.context import context, reset_context
@@ -18,9 +19,15 @@ from conda.common.constants import NULL
 from conda.exceptions import ArgumentError, conda_exception_handler
 from conda_model_plugin import install, subcommand
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
+
 
 @pytest.fixture
-def install_cli(monkeypatch, tmp_path):
+def install_cli(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[Callable[..., int]]:
     for name, value in {
         "CONDA_JSON": "false",
         "CONDA_QUIET": "false",
@@ -35,7 +42,7 @@ def install_cli(monkeypatch, tmp_path):
     reset_context()
     prefix = str(tmp_path / "target")
 
-    def invoke(*options):
+    def invoke(*options: str) -> int:
         return main_subshell(
             "model", "install", "example-model", "--prefix", prefix, *options
         )
@@ -46,10 +53,10 @@ def install_cli(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def child_commands(monkeypatch):
-    commands = []
+def child_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    commands: list[list[str]] = []
 
-    def call(command):
+    def call(command: list[str]) -> int:
         commands.append(command)
         return 23
 
@@ -86,7 +93,7 @@ def child_commands(monkeypatch):
     ],
     ids=["default", "format", "format-quant", "quant", "llama", "mlx", "vllm", "gptq"],
 )
-def test_install_specs(options, expected):
+def test_install_specs(options: dict[str, str], expected: list[str]) -> None:
     assert install._install_specs("example-model", **options) == expected
 
 
@@ -98,12 +105,16 @@ def test_install_specs(options, expected):
     ],
     ids=["unknown-engine", "contradictory-format"],
 )
-def test_invalid_selection_raises_conda_argument_error(options, message):
+def test_invalid_selection_raises_conda_argument_error(
+    options: dict[str, str], message: str
+) -> None:
     with pytest.raises(ArgumentError, match=message):
         install._install_specs("example-model", **options)
 
 
-def test_programmatic_dry_run_ignores_process_arguments(install_cli, child_commands):
+def test_programmatic_dry_run_ignores_process_arguments(
+    install_cli: Callable[..., int], child_commands: list[list[str]]
+) -> None:
     assert install_cli("--dry-run") == 23
 
     (command,) = child_commands
@@ -113,8 +124,11 @@ def test_programmatic_dry_run_ignores_process_arguments(install_cli, child_comma
 
 
 def test_install_uses_current_conda_when_another_is_on_path(
-    install_cli, child_commands, monkeypatch, tmp_path
-):
+    install_cli: Callable[..., int],
+    child_commands: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     alternate = tmp_path / "bin"
     alternate.mkdir()
     executable = alternate / ("conda.bat" if os.name == "nt" else "conda")
@@ -138,7 +152,11 @@ def test_install_uses_current_conda_when_another_is_on_path(
     ],
     ids=["extra-model", "removed-passthrough", "conflicting-target", "unknown-option"],
 )
-def test_invalid_arguments_never_launch_conda(install_cli, child_commands, options):
+def test_invalid_arguments_never_launch_conda(
+    install_cli: Callable[..., int],
+    child_commands: list[list[str]],
+    options: tuple[str, ...],
+) -> None:
     with pytest.raises(SystemExit) as exc:
         install_cli(*options)
 
@@ -185,7 +203,12 @@ def test_invalid_arguments_never_launch_conda(install_cli, child_commands, optio
         "repodata",
     ],
 )
-def test_native_options_are_forwarded(install_cli, child_commands, options, forwarded):
+def test_native_options_are_forwarded(
+    install_cli: Callable[..., int],
+    child_commands: list[list[str]],
+    options: tuple[str, ...],
+    forwarded: tuple[str, ...],
+) -> None:
     assert install_cli(*options) == 23
 
     (command,) = child_commands
@@ -194,7 +217,9 @@ def test_native_options_are_forwarded(install_cli, child_commands, options, forw
     assert command[-1] == "example-model"
 
 
-def test_unspecified_null_options_are_not_forwarded(install_cli, child_commands):
+def test_unspecified_null_options_are_not_forwarded(
+    install_cli: Callable[..., int], child_commands: list[list[str]]
+) -> None:
     assert install_cli() == 23
 
     (command,) = child_commands
@@ -225,22 +250,32 @@ def test_unspecified_null_options_are_not_forwarded(install_cli, child_commands)
     ids=["json", "yes", "quiet", "offline"],
 )
 def test_effective_context_settings_are_forwarded(
-    install_cli, child_commands, monkeypatch, setting, option
-):
+    install_cli: Callable[..., int],
+    child_commands: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    option: str,
+) -> None:
     monkeypatch.setenv(setting, "true")
 
     assert install_cli() == 23
     assert option in child_commands[0]
 
 
-def test_global_json_is_forwarded(install_cli, child_commands):
+def test_global_json_is_forwarded(
+    install_cli: Callable[..., int], child_commands: list[list[str]]
+) -> None:
     assert (
         main_subshell("--json", "model", "install", "example-model", "--dry-run") == 23
     )
     assert "--json" in child_commands[0]
 
 
-def test_selection_errors_are_json(install_cli, child_commands, capsys):
+def test_selection_errors_are_json(
+    install_cli: Callable[..., int],
+    child_commands: list[list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     result = conda_exception_handler(
         install_cli, "--json", "--format", "mlx", "--engine", "llamacpp"
     )
@@ -252,11 +287,13 @@ def test_selection_errors_are_json(install_cli, child_commands, capsys):
     assert not child_commands
 
 
-def test_real_child_dry_run_emits_json_without_installing(tmp_path, install_cli):
+def test_real_child_dry_run_emits_json_without_installing(
+    tmp_path: Path, install_cli: Callable[..., int]
+) -> None:
     channel = tmp_path / "channel"
     package_dir = channel / "noarch"
     package_dir.mkdir(parents=True)
-    record = {
+    record: dict[str, object] = {
         "name": "example-model",
         "version": "1.0",
         "build": "gguf_q40_test_0",
@@ -332,7 +369,12 @@ def test_real_child_dry_run_emits_json_without_installing(tmp_path, install_cli)
 @pytest.mark.parametrize(
     "engine", [None, "llamacpp"], ids=["format-only", "with-engine"]
 )
-def test_format_is_normalized_through_parser(install_cli, child_commands, fmt, engine):
+def test_format_is_normalized_through_parser(
+    install_cli: Callable[..., int],
+    child_commands: list[list[str]],
+    fmt: str,
+    engine: str | None,
+) -> None:
     options = ["--format", fmt]
     if engine is not None:
         options.extend(("--engine", engine))
@@ -345,7 +387,9 @@ def test_format_is_normalized_through_parser(install_cli, child_commands, fmt, e
 
 
 @pytest.mark.parametrize("fmt", ["", "   "], ids=["empty", "blank"])
-def test_empty_format_never_launches_conda(install_cli, child_commands, fmt):
+def test_empty_format_never_launches_conda(
+    install_cli: Callable[..., int], child_commands: list[list[str]], fmt: str
+) -> None:
     with pytest.raises(ArgumentError, match="--format must not be empty"):
         install_cli("--format", fmt)
 
