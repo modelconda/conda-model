@@ -49,6 +49,14 @@ format = { cmd = "ruff format apps/doc-summarizer runtime plugin tests scripts/b
 format-check = { cmd = "ruff format --check apps/doc-summarizer runtime plugin tests scripts/build_recipes.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Check Python formatting" }
 check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
 
+[tool.pixi.feature.compat310.dependencies]
+python = "3.10.*"
+conda = "25.5.*"
+
+[tool.pixi.feature.compat314.dependencies]
+python = "3.14.*"
+conda = ">=26.7"
+
 [tool.pixi.feature.package.dependencies]
 python = "3.13.*"
 conda-build = ">=26.7,<27"
@@ -62,4 +70,6 @@ test-offline-channel = { cmd = "python scripts/test_recipes.py --include-model-w
 
 [tool.pixi.environments]
 dev = { features = ["dev"] }
+compat310 = { features = ["dev", "compat310"] }
+compat314 = { features = ["dev", "compat314"] }
 package = { features = ["package"], no-default-feature = true }
