@@ -324,3 +324,29 @@ def test_real_child_dry_run_emits_json_without_installing(tmp_path, install_cli)
     assert [record["name"] for record in output["actions"]["LINK"]] == ["example-model"]
     assert not (prefix / "share" / "example-model.txt").exists()
     assert not list(metadata.glob("example-model-*.json"))
+
+
+@pytest.mark.parametrize(
+    "fmt", ["gguf", "GGUF", " GGUF "], ids=["lower", "upper", "padded"]
+)
+@pytest.mark.parametrize(
+    "engine", [None, "llamacpp"], ids=["format-only", "with-engine"]
+)
+def test_format_is_normalized_through_parser(install_cli, child_commands, fmt, engine):
+    options = ["--format", fmt]
+    if engine is not None:
+        options.extend(("--engine", engine))
+
+    assert install_cli(*options) == 23
+    assert child_commands[0][-2:] == [
+        "example-model[build=gguf_*]",
+        "model-format=*=gguf",
+    ]
+
+
+@pytest.mark.parametrize("fmt", ["", "   "], ids=["empty", "blank"])
+def test_empty_format_never_launches_conda(install_cli, child_commands, fmt):
+    with pytest.raises(ArgumentError, match="--format must not be empty"):
+        install_cli("--format", fmt)
+
+    assert not child_commands
