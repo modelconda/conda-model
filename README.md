@@ -72,8 +72,8 @@ conda activate ml
 ```console
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
-MODEL PACKAGE      VERSION  BUILD   ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b-gguf  1.0.0    q4_k_m_4  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_5  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -84,11 +84,11 @@ Linux, macOS, and Windows.
 The solver pulls a compatible engine + the real runtime in one solve:
 
 ```console
-$ conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
+$ conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b-gguf  channel::qwen2.5-0.5b-gguf-1.0.0-q4_k_m_4
-  llamacpp-engine    channel::llamacpp-engine-0.3.0
-  llama.cpp          pkgs/main::llama.cpp-0.0.10241-...
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_5
+  llamacpp-engine  channel::llamacpp-engine-0.3.0
+  llama.cpp        pkgs/main::llama.cpp-0.0.10241-...
 ```
 
 #### 5. Run it by name
@@ -133,7 +133,7 @@ conda create -n ml -y --override-channels -c defaults python=3.13
 conda activate ml
 
 conda search --override-channels -c ./channel -c defaults 'qwen*'    # stock discovery
-conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
+conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b
 ```
 
 ```console
@@ -182,7 +182,7 @@ pixi run --locked --environment package python scripts/test_standalone.py \
 ```
 
 The companion [workflow with model weights](.github/workflows/standalone-offline.yml) adds the
-optional `qwen2.5-0.5b-gguf-weights` package to a second source environment. The current Apple
+optional `qwen2.5-0.5b-weights` package to a second source environment. The current Apple
 Silicon executable is about 518 MB and contains the exact 491,400,032-byte GGUF. Its test stops the
 temporary package server, replaces the pointer URL with an unreachable address, and completes the
 first inference without network access:
@@ -213,7 +213,7 @@ manager-neutral `cm` command into the environment, so every verb runs through `p
 
 ```bash
 pixi search 'qwen*'          # quote the wildcard; pixi matches exact names
-pixi add qwen2.5-0.5b-gguf
+pixi add qwen2.5-0.5b
 ```
 
 ```console
@@ -244,7 +244,7 @@ plugin or publish `__gpu_mem`, so the plugin-only VRAM capacity gate is absent. 
 `cm` command works the same under mamba:
 
 ```bash
-mamba install --override-channels -c ./channel -c defaults qwen2.5-0.5b-gguf
+mamba install --override-channels -c ./channel -c defaults qwen2.5-0.5b
 ```
 
 ```console

@@ -325,9 +325,7 @@ def _cmd_list(prefix: str) -> int:
     if not pointers:
         _err(f"conda model: no models installed in {prefix}")
         _err("  discover installable models:  conda model search")
-        _err(
-            "  then install one, e.g.:       conda install -c <channel> qwen2.5-0.5b-gguf"
-        )
+        _err("  then install one, e.g.:       conda install -c <channel> qwen2.5-0.5b")
         return 0
     rows = [("MODEL", "FORMAT", "ENGINE", "TASK", "WEIGHTS")]
     for mid, ptr in pointers.items():
@@ -348,18 +346,14 @@ def _cmd_list(prefix: str) -> int:
 
 
 def _resolve_model(model: str, pointers: dict[str, dict]) -> dict | None:
-    """Find the pointer for `model`, printing a helpful miss message (incl. the -gguf gotcha)."""
+    """Find the pointer for `model`, printing a helpful miss message.
+
+    The package name IS the bare model id now (`qwen2.5-0.5b`) -- format lives in the build string,
+    not the name -- so the old `-gguf`/`-onnx`/`-mlx` "did you mean" suffix hint is no longer needed;
+    a stale `qwen2.5-0.5b-gguf` still misses cleanly with the installed-models list below."""
     if model in pointers:
         return pointers[model]
     _err(f"conda model: no installed model named '{model}'")
-    # The PACKAGE is named e.g. qwen2.5-0.5b-gguf / phi-3-mini-onnx, but the MODEL id drops the engine
-    # suffix (qwen2.5-0.5b / phi-3-mini) -- a common mixup. Suggest the id for any known format suffix.
-    for suffix in ("-gguf", "-onnx", "-mlx"):
-        if model.endswith(suffix) and model[: -len(suffix)] in pointers:
-            _err(
-                f"  did you mean '{model[: -len(suffix)]}'? ('{suffix}' is the package name, not the model)"
-            )
-            break
     if pointers:
         _err("  installed models: " + ", ".join(sorted(pointers)))
     else:
@@ -420,7 +414,7 @@ def _cmd_fetch(prefix: str, models: list[str]) -> int:
         targets = pointers
     if not targets:
         _err(f"conda model: no models installed in {prefix}")
-        _err("  install one first, e.g.:  conda install -c <channel> qwen2.5-0.5b-gguf")
+        _err("  install one first, e.g.:  conda install -c <channel> qwen2.5-0.5b")
         return 0
     failed = 0
     for mid, ptr in targets.items():
