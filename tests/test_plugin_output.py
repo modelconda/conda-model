@@ -6,14 +6,18 @@ import hashlib
 import importlib
 import io
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 from conda_model_plugin import _gc_action, announce, fetch, gc, prefetch
 from conda_model_runtime import fetch as runtime_fetch
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 
 @pytest.fixture
-def hook_context(monkeypatch):
+def hook_context(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     context = SimpleNamespace(offline=False, quiet=False, json=False, dry_run=False)
     monkeypatch.setattr(prefetch, "context", context, raising=False)
     context_module = importlib.import_module("conda.base.context")
@@ -23,18 +27,20 @@ def hook_context(monkeypatch):
 
 
 @pytest.fixture
-def prefetch_downloads(monkeypatch):
-    descriptor = {
+def prefetch_downloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[tuple[object, ...], dict[str, object]]]:
+    descriptor: dict[str, str | int] = {
         "model_id": "example-model",
         "filename": "model.gguf",
         "source_url": "https://example.invalid/model.gguf",
         "source_sha256": "a" * 64,
         "size_bytes": 8,
     }
-    calls = []
+    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
     monkeypatch.setattr(announce, "pending_downloads", lambda *args: [descriptor])
 
-    def download(*args, **kwargs):
+    def download(*args: object, **kwargs: object) -> str:
         calls.append((args, kwargs))
         return "/cache/model.gguf"
 
@@ -45,8 +51,12 @@ def prefetch_downloads(monkeypatch):
 @pytest.mark.parametrize("json", [False, True], ids=["human", "json"])
 @pytest.mark.parametrize("quiet", [False, True], ids=["visible", "quiet"])
 def test_prefetch_notices_and_progress_follow_output_settings(
-    hook_context, prefetch_downloads, capsys, json, quiet
-):
+    hook_context: SimpleNamespace,
+    prefetch_downloads: list[tuple[tuple[object, ...], dict[str, object]]],
+    capsys: pytest.CaptureFixture[str],
+    json: bool,
+    quiet: bool,
+) -> None:
     hook_context.json = json
     hook_context.quiet = quiet
     action = prefetch.PrefetchWeightsAction(target_prefix="/target", link_precs=[])
@@ -62,7 +72,11 @@ def test_prefetch_notices_and_progress_follow_output_settings(
     assert ("downloading" in output.err) is (not quiet)
 
 
-def test_offline_prefetch_does_not_download(hook_context, prefetch_downloads, capsys):
+def test_offline_prefetch_does_not_download(
+    hook_context: SimpleNamespace,
+    prefetch_downloads: list[tuple[tuple[object, ...], dict[str, object]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     hook_context.offline = True
     action = prefetch.PrefetchWeightsAction(target_prefix="/target", link_precs=[])
 
@@ -75,8 +89,12 @@ def test_offline_prefetch_does_not_download(hook_context, prefetch_downloads, ca
 @pytest.mark.parametrize("json", [False, True], ids=["human", "json"])
 @pytest.mark.parametrize("quiet", [False, True], ids=["visible", "quiet"])
 def test_gc_notices_follow_output_settings(
-    hook_context, monkeypatch, capsys, json, quiet
-):
+    hook_context: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    json: bool,
+    quiet: bool,
+) -> None:
     hook_context.json = json
     hook_context.quiet = quiet
     monkeypatch.setattr(gc, "sweep", lambda: ["stale-weight"])
@@ -88,9 +106,11 @@ def test_gc_notices_follow_output_settings(
     assert ("reclaimed" in output.err) is (not quiet)
 
 
-def test_dry_run_does_not_sweep_cache(hook_context, monkeypatch):
+def test_dry_run_does_not_sweep_cache(
+    hook_context: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     hook_context.dry_run = True
-    calls = []
+    calls: list[str] = []
     monkeypatch.setattr(gc, "sweep", lambda: calls.append("sweep") or [])
 
     _gc_action("install")
@@ -99,10 +119,15 @@ def test_dry_run_does_not_sweep_cache(hook_context, monkeypatch):
 
 
 @pytest.mark.parametrize("progress", [False, True], ids=["quiet", "visible"])
-def test_runtime_download_can_disable_progress(tmp_path, monkeypatch, capsys, progress):
+def test_runtime_download_can_disable_progress(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    progress: bool,
+) -> None:
     payload = b"example weights"
     checksum = hashlib.sha256(payload).hexdigest()
-    calls = []
+    calls: list[tuple[object, ...]] = []
     monkeypatch.setattr(
         runtime_fetch.urllib.request,
         "urlopen",
