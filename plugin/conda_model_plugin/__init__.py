@@ -7,6 +7,7 @@ loading hook payloads and implementations only when conda calls each hook.
 from __future__ import annotations
 
 import logging
+import sys
 from typing import TYPE_CHECKING
 
 from conda.plugins import hookimpl
@@ -81,14 +82,22 @@ def conda_pre_transaction_actions() -> Iterable[CondaPreTransactionAction]:
 
 def _gc_action(command: str) -> None:
     """Reclaim runtime-owned files after a package transaction."""
+    from conda.base.context import context
+
+    if context.dry_run:
+        return
     try:
         from .gc import sweep
 
         reclaimed = sweep()
     except Exception:
         return
-    for path in reclaimed:
-        print(f"conda-model: reclaimed unreferenced cached weights {path}")
+    if not context.quiet:
+        for path in reclaimed:
+            print(
+                f"conda-model: reclaimed unreferenced cached weights {path}",
+                file=sys.stderr,
+            )
 
 
 @hookimpl
