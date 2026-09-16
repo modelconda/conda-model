@@ -44,8 +44,8 @@ pixi run --locked --environment package build-channel
 ```
 
 > The commands below use `-c ./channel -c defaults`; a shipped product would say `-c model-forge`.
-> The canonical local channel currently contains the Q4_K_M Qwen 0.5B model only. Its 491 MB weight
-> is fetched and verified on first use, not included in the conda package.
+> Model packages contain metadata pointers. This walkthrough selects Qwen 0.5B in GGUF Q4_K_M,
+> whose 491 MB weight file is fetched and verified on first use.
 
 ### Conda — with the plugin
 
@@ -73,7 +73,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_6  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_7  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -81,12 +81,12 @@ Linux, macOS, and Windows.
 
 #### 4. Install a model
 
-The solver pulls a compatible engine + the real runtime in one solve:
+The solver pulls a compatible engine and its runtime in one solve. This example selects GGUF:
 
 ```console
-$ conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b
+$ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_6
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_7
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.0.10241-...
 ```
