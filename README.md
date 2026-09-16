@@ -73,7 +73,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_5  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_6  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -86,7 +86,7 @@ The solver pulls a compatible engine + the real runtime in one solve:
 ```console
 $ conda install --override-channels -c ./channel -c defaults qwen2.5-0.5b
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_5
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_6
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.0.10241-...
 ```
