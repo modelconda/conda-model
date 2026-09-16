@@ -66,7 +66,7 @@ def test_prefetch_notices_and_progress_follow_output_settings(
     args, kwargs = prefetch_downloads[0]
     assert args[0] == "https://example.invalid/model.gguf"
     assert kwargs["root"] == "/target"
-    assert kwargs.get("progress", True) is (not quiet)
+    assert kwargs["progress"] is (not quiet)
     output = capsys.readouterr()
     assert output.out == ""
     assert ("downloading" in output.err) is (not quiet)

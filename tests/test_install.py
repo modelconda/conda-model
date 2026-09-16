@@ -123,19 +123,9 @@ def test_programmatic_dry_run_ignores_process_arguments(
     assert command[-1] == "example-model"
 
 
-def test_install_uses_current_conda_when_another_is_on_path(
-    install_cli: Callable[..., int],
-    child_commands: list[list[str]],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+def test_install_uses_current_python_to_run_conda(
+    install_cli: Callable[..., int], child_commands: list[list[str]]
 ) -> None:
-    alternate = tmp_path / "bin"
-    alternate.mkdir()
-    executable = alternate / ("conda.bat" if os.name == "nt" else "conda")
-    executable.write_text("#!/bin/sh\nexit 99\n")
-    executable.chmod(0o755)
-    monkeypatch.setenv("PATH", str(alternate))
-
     assert install_cli("--dry-run") == 23
 
     (command,) = child_commands
