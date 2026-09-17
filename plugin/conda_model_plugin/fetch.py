@@ -55,10 +55,14 @@ def download_to_cache(
     size_bytes: int,
     root: str | None = None,
     filename: str | None = None,
+    *,
+    progress: bool = True,
 ) -> str:
     """Stream ``url`` into the cache with a live bar; verify sha256; atomic move into place.
 
     Returns the verified cache path or raises ``ModelMaterializationError``. Optional prefetch catches
     that error and leaves strict materialization to the first explicit fetch or run.
     """
-    return _rt_fetch.download_to_cache(url, sha256, size_bytes, _root(root), filename)
+    return _rt_fetch.download_to_cache(
+        url, sha256, size_bytes, _root(root), filename, progress=progress
+    )
