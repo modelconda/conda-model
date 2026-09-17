@@ -1,40 +1,7 @@
-"""``conda model`` subcommand -- the stateless run/introspect DX verb.
+"""Model installation, discovery, and runtime commands.
 
-This is NOT the install/resolve subcommand that was deleted on 2026-08-01 (that one did hardware-aware
-engine selection, which turned out to be expressible declaratively via multi-build packages -- see
-spec/BACKLOG.md / spec/09_why_conda_model.md). This is the one piece those docs explicitly left open: a
-stateless helper for *running* an already-installed model, plus two read-only introspection verbs.
-
-  conda model search [term]              discover INSTALLABLE models in the configured channels
-  conda model fetch [model ...]          prefetch weights now (CI); no args = every installed model
-  conda model run   <model> [input...]   ONE-SHOT inference (needs input); dispatch on engine, hand off
-  conda model chat  <model>              INTERACTIVE chat REPL (text-generation engines)
-  conda model serve <model>              serve the model over an OpenAI-compatible HTTP endpoint
-  conda model list                        show installed model NAMES (fixes package-vs-model confusion)
-  conda model info <model>                pretty-print the conda-model.json pointer
-
-`run` and `chat` are split on purpose so each verb does ONE thing on EVERY engine: `run` always takes
-input and one-shots (prompt text, or an `--image`/`--audio` file for vision/ASR); `chat` always opens
-an interactive REPL (only the text engines that have one). This replaces the earlier single `run` that
-silently opened a REPL for some engines and errored for others.
-
-`run`/`chat`/`serve` forward everything after a `--` separator VERBATIM to the engine's own binary, so
-native flags work unchanged (`conda model run <m> "hi" -- --temp 0.1`, `conda model serve <m> -- -c 8192`)
--- same `--` passthrough convention as core `conda run`. This is deliberate: `conda model` adds a
-name->path->dispatch convenience layer and otherwise gets out of the engine's way (we also pass the
-engine's own stdout/stderr through untouched). Exception: vLLM one-shot `run` is an inline python
-driver, not a CLI, so it has no flags to forward -- it prints a note and points at `serve` instead.
-
-It reimplements no inference: `run` reads the `conda-model.json` handoff pointer the model package
-ships as content, resolves the model NAME -> weights path (materializing the weights lazily on first
-use via `conda_model_runtime.ensure_weights`), dispatches on the pointer's `engine`, and
-`subprocess`es out to the engine's own binary (`llama-run`, owned by the real `llama.cpp` package).
-That is conda's lane (orchestration: name -> path -> hand off), same as the activation hook this
-replaced -- but as a base-loaded subcommand it needs no `conda activate` (killing the "reactivate
-after install" quirk) and hides the engine name behind the pointer.
-
-Install and solve remain 100% stock conda; only this convenience run verb is plugin-provided (Layer 2
-`doc-summarizer` still runs on stock conda via an absolute-path `llama-run` handoff).
+Install translates selection options and delegates to conda. Runtime commands resolve
+installed model pointers and hand execution to the declared engine.
 """
 
 from __future__ import annotations
@@ -146,9 +113,17 @@ def _weights_status(ptr: dict) -> str:
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
-    """Add the search/run/chat/serve/list/info sub-verbs. Each takes conda-standard -n/-p selectors."""
+    """Add the search/install/run/chat/serve/list/info sub-verbs. Each takes conda-standard -n/-p."""
+    from conda.cli.helpers import (
+        add_output_and_prompt_options,
+        add_parser_channels,
+        add_parser_networking,
+        add_parser_prefix,
+        add_parser_solver,
+    )
+
     sub = parser.add_subparsers(
-        dest="cmd", metavar="{search,fetch,run,chat,serve,list,info}"
+        dest="cmd", metavar="{search,install,fetch,run,chat,serve,list,info}"
     )
 
     def _add_target(p: argparse.ArgumentParser) -> None:
@@ -183,6 +158,43 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         help="search this platform subdir instead of the host's (e.g. linux-64)",
     )
 
+    p_install = sub.add_parser(
+        "install",
+        help="install a model, translating --format/--engine/--quant to a build-string MatchSpec",
+        epilog="Pure sugar over stock `conda install`: `conda model install qwen2.5-0.5b "
+        "--format gguf --quant q8_0 -c ./channel` resolves to "
+        "`qwen2.5-0.5b[build=gguf_q80_*]` plus `model-format=*=gguf`. "
+        "--format or --engine pins the shared format. No selection flags installs the platform default. "
+        "Conda channel, networking, solver, and output options are forwarded to conda install. "
+        "Exactly one model is accepted. Use conda install directly for other options.",
+    )
+    add_parser_prefix(p_install)
+    add_parser_channels(p_install)
+    add_parser_networking(p_install)
+    add_parser_solver(p_install)
+    add_output_and_prompt_options(p_install)
+    p_install.add_argument("model", help="model name (see `conda model search`)")
+    p_install.add_argument(
+        "--format",
+        dest="format",
+        default=None,
+        metavar="FORMAT",
+        help="weight format to select (e.g. gguf, mlx, safetensors)",
+    )
+    p_install.add_argument(
+        "--engine",
+        dest="engine",
+        default=None,
+        metavar="ENGINE",
+        help="engine to target (llamacpp, mlx, vllm); selects that engine's format group",
+    )
+    p_install.add_argument(
+        "--quant",
+        dest="quant",
+        default=None,
+        metavar="QUANT",
+        help="quantization to select (e.g. q4_k_m, q8_0, 4bit)",
+    )
     p_run = sub.add_parser(
         "run",
         help="run an installed model ONE-SHOT (needs input; see `conda model chat` "
@@ -612,7 +624,8 @@ def _split_passthrough() -> list[str]:
 def execute(args: argparse.Namespace) -> int:
     if not getattr(args, "cmd", None):
         _err(
-            "usage: conda model {search,fetch,run,chat,serve,list,info} ...  (try `conda model search`)"
+            "usage: conda model {search,install,fetch,run,chat,serve,list,info} ...  "
+            "(try `conda model search`)"
         )
         return 2
     # search hits the channels, not an installed env -> it must NOT resolve a target prefix.
@@ -620,6 +633,10 @@ def execute(args: argparse.Namespace) -> int:
         return _cmd_search(
             args.term, getattr(args, "channels", None), getattr(args, "platform", None)
         )
+    if args.cmd == "install":
+        from .install import execute as execute_install
+
+        return execute_install(args)
     prefix = _target_prefix(args)
     if args.cmd == "fetch":
         return _cmd_fetch(prefix, list(getattr(args, "models", []) or []))

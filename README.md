@@ -73,7 +73,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_107  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_110  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -86,10 +86,46 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_107
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_110
   llamacpp-engine  channel::llamacpp-engine-0.3.0
-  llama.cpp        pkgs/main::llama.cpp-0.0.10241-...
+  llama.cpp        pkgs/main::llama.cpp-0.3.0.10760-...
 ```
+
+Build numbers prefer MLX on Apple Silicon and GGUF elsewhere. Other native solver preferences can
+take precedence. On Apple Silicon, classic avoids the `nomkl` tracked feature pulled in by MLX's
+NumPy dependency before comparing build numbers, so a bare install can choose GGUF. The pinned
+llama.cpp 0.3.0.10760 is available in `current_repodata.json`, making that GGUF solution available
+without a full-index retry. Select MLX explicitly with
+`conda install "qwen2.5-0.5b[build=mlx_*]"`, or select a specific format and quantization with a build
+bracket, such as `conda install "qwen2.5-0.5b[build=gguf_q80_*]"`.
+
+##### Optional sugar: `conda model install`
+
+`conda model install` is **pure client-side sugar** over the same packages — it translates
+`--format`/`--engine`/`--quant` into the build-string MatchSpec and hands it to stock `conda
+install` (no repodata changes, resolves to the exact builds above):
+
+| Command | Resolves to |
+|---|---|
+| `conda model install qwen2.5-0.5b` | the platform default build |
+| `conda model install qwen2.5-0.5b --format gguf` | `qwen2.5-0.5b[build=gguf_*]` |
+| `conda model install qwen2.5-0.5b --format gguf --quant q8_0` | `qwen2.5-0.5b[build=gguf_q80_*]` |
+| `conda model install qwen2.5-0.5b --engine mlx` | `qwen2.5-0.5b[build=mlx_*]` |
+| `conda model install qwen2.5-7b --format safetensors --engine vllm` | `qwen2.5-7b[build=safetensors_*]` |
+
+Conda channel, networking, solver, and output options are supported directly:
+
+```bash
+conda model install qwen2.5-0.5b --format gguf -c ./channel -c defaults -y
+conda model install qwen2.5-0.5b --engine mlx --dry-run --json
+conda model install qwen2.5-0.5b --offline --solver classic
+```
+
+Exactly one model is accepted. `--format` or `--engine` also pins the environment-wide
+`model-format` mutex. An incompatible format and engine produces a conda argument error.
+`-n/--name` and `-p/--prefix` select the target environment and are mutually exclusive.
+Use `conda install` directly for options beyond those listed by `conda model install --help`.
+The install command does not accept an additional `--` passthrough.
 
 #### 5. Run it by name
 
