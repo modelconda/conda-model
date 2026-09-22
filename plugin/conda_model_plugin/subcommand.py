@@ -179,14 +179,14 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         dest="format",
         default=None,
         metavar="FORMAT",
-        help="weight format to select (e.g. gguf, mlx, safetensors)",
+        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml)",
     )
     p_install.add_argument(
         "--engine",
         dest="engine",
         default=None,
         metavar="ENGINE",
-        help="engine to target (llamacpp, mlx, vllm); selects that engine's format group",
+        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp)",
     )
     p_install.add_argument(
         "--quant",

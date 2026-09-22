@@ -12,8 +12,9 @@ model install leaves on disk, and the **run verb** that turns a model name into 
 Everything is an ordinary conda package. There is no `conda model` logic in the solve at all — it's
 the stock libmamba solver reading normal metadata.
 
-- **Model packages** (`qwen2.5-0.5b`, `qwen2.5-7b-gptq`, …) carry no weights — just a small
-  pointer file (see below) and `depends` edges to a compatible engine.
+- **Model packages** (`qwen2.5-0.5b`, `qwen2.5-7b`, …) are bare-named; the weight `format`/`quant`
+  are build-string variants (`{format}_{quant}_{hash}_{build_number}`) selected by MatchSpec. They carry no weights
+  — just a small pointer file (see below) and `depends` edges to a compatible engine.
 - **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `whispercpp-engine`,
   `onnx-engine`) depend on the real runtime (`llama.cpp`, `vllm`, …) and declare their hardware
   needs.
@@ -21,23 +22,20 @@ the stock libmamba solver reading normal metadata.
 
 Two kinds of constraint make the match trustworthy:
 
-**Format → engine (a stable invariant).** llama.cpp's ggml runtime executes GGUF *only* — a
-pre-quantized GPTQ checkpoint can't be loaded by it, ever, without re-quantizing from source. So the
-GPTQ model package constrains `llamacpp-engine <0`: ask for both and the solve refuses.
+**Format → engine.** Each model build depends on an engine that can load its format. GGUF
+builds require `llamacpp-engine`, GPTQ builds require `vllm-engine`, and MLX builds require
+`mlx-engine`. These dependencies do not exclude an unrelated model using another engine.
 
-```console
-$ conda install qwen2.5-7b-gptq llamacpp-engine
-LibMambaUnsatisfiableError:
-  package qwen2.5-7b-gptq-1.0.0-int4 has constraint llamacpp-engine <0
-```
+Different-format models can share an environment when their runtime dependencies are compatible.
+The optional `model-format` package enforces one format across the environment when explicitly
+installed or required by an application. `conda model install --format` and `--engine` also install
+that mutex. A direct build selection such as `qwen2.5-7b[build=gptq_*]` selects that model's
+representation without adding the mutex.
 
-The naive path (`pip install` an engine, point it at the file) discovers this from a stack trace
-after the install "succeeded." conda discovers it in the solve.
-
-The same rule holds across modalities — `ggml → llama.cpp` is one invariant whether the GGUF is text,
-vision (`llama-mtmd-cli`), or TTS. ASR uses the sibling invariant `ggml-whisper → whisper.cpp`. None
-of this adds a resolver rule; the model just declares one more field, `task`, that tells the run verb
-the I/O shape *after* the solve has matched format, engine, and hardware.
+The pointer's `task` selects the runtime operation after installation. GGUF text and vision models
+use llama.cpp, while the Whisper `ggml` model uses whisper.cpp. Current defaults builds of
+whisper.cpp conflict with llama.cpp, so those engines require separate environments even without
+the format mutex.
 
 **Hardware → virtual packages (`__cuda`, `__gpu_mem`).** conda already introspects hardware as
 virtual packages. A CUDA-only engine depends on `__cuda`, so on a box without an NVIDIA GPU it's
@@ -56,10 +54,15 @@ vLLM). That was built and then **removed**, because it's unsound: llama.cpp runs
 capable hardware *both* builds are satisfiable and the solver's tiebreak is arbitrary — it would
 silently override an engine you chose deliberately.
 
-So format/engine is **named explicitly in the model** (`-gguf` → llama.cpp, `-gptq` → vLLM,
-`-mlx` → MLX, `-onnx` → ONNX). Hardware virtual packages do exactly one job: **refuse** a pick the
-machine can't run. They never *choose*. You get the engine you asked for, or a clear refusal, never a
-silent substitution.
+So format/engine is **chosen explicitly by the user** — a build-string variant selected by MatchSpec
+(`[build=gguf_*]` → llama.cpp, `[build=gptq_*]` → vLLM, `[build=mlx_*]` → MLX, `[build=onnx_*]` →
+ONNX). Build numbers prefer the platform default among available candidates. Classic minimizes
+tracked features first. MLX's NumPy dependency pulls in BLAS with the `nomkl` feature, so classic
+can prefer GGUF on Apple Silicon. The pinned llama.cpp 0.3.0.10760 is included in
+`current_repodata.json`. Full repodata does not override that feature preference. Hardware virtual
+packages do exactly one job:
+**refuse** a pick the machine can't run. They never *choose*. You get the engine you asked for, or a
+clear refusal, never a silent substitution.
 
 ## 2. The pointer file
 

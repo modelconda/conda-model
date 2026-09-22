@@ -73,7 +73,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_110  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_111  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -86,7 +86,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_110
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_111
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.3.0.10760-...
 ```
@@ -111,7 +111,10 @@ install` (no repodata changes, resolves to the exact builds above):
 | `conda model install qwen2.5-0.5b --format gguf` | `qwen2.5-0.5b[build=gguf_*]` |
 | `conda model install qwen2.5-0.5b --format gguf --quant q8_0` | `qwen2.5-0.5b[build=gguf_q80_*]` |
 | `conda model install qwen2.5-0.5b --engine mlx` | `qwen2.5-0.5b[build=mlx_*]` |
-| `conda model install qwen2.5-7b --format safetensors --engine vllm` | `qwen2.5-7b[build=safetensors_*]` |
+| `conda model install qwen2.5-7b --engine vllm` | `qwen2.5-7b[build=gptq_*]` (refuses off a CUDA box) |
+
+The vLLM/GPTQ packages require Linux x86-64, Python 3.11 or 3.12, and compatible CUDA hardware.
+NVIDIA execution remains unverified.
 
 Conda channel, networking, solver, and output options are supported directly:
 
@@ -122,7 +125,8 @@ conda model install qwen2.5-0.5b --offline --solver classic
 ```
 
 Exactly one model is accepted. `--format` or `--engine` also pins the environment-wide
-`model-format` mutex. An incompatible format and engine produces a conda argument error.
+`model-format` mutex. Bare installs can mix formats when their runtime dependencies are compatible.
+An incompatible format and engine produces a conda argument error.
 `-n/--name` and `-p/--prefix` select the target environment and are mutually exclusive.
 Use `conda install` directly for options beyond those listed by `conda model install --help`.
 The install command does not accept an additional `--` passthrough.
@@ -325,10 +329,10 @@ The local channel remains an ignored build artifact. See
 
 This is a POC. CI builds the canonical recipe set once per operating system, then clean-installs
 it with Python 3.10 and 3.14 on Linux, macOS, and Windows. The full conda inference flow uses Python
-3.13 on `linux-64`, `linux-aarch64`, `win-64`, and `osx-arm64`. The broader engine, model, and
-remaining consumer roster in the research catalog is not part of the supported packaging or release
-path yet. Two
-things to know precisely:
+3.13 on `linux-64`, `linux-aarch64`, `win-64`, and `osx-arm64`, with separate MLX execution coverage
+on Apple Silicon. The local channel also builds the engine, model, and application roster listed in
+[the package catalog](docs/packages.md). Publication and release work remain separate. Two things
+to know precisely:
 
 - **Both hardware gates are implemented. `__cuda` presence is enforced by the stock solver. `__gpu_mem`
   capacity is reported by the plugin through NVML on NVIDIA systems and native Metal on Apple
