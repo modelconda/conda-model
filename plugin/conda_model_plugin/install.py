@@ -16,7 +16,9 @@ if TYPE_CHECKING:
 _ENGINE_FORMATS: dict[str, tuple[str, ...]] = {
     "llamacpp": ("gguf",),
     "mlx": ("mlx",),
-    "vllm": ("safetensors", "gptq"),
+    "vllm": ("gptq",),
+    "onnx": ("onnx",),
+    "whispercpp": ("ggml",),
 }
 _ENGINE_ALIASES: dict[str, str] = {
     "llamacpp": "llamacpp",
@@ -27,6 +29,12 @@ _ENGINE_ALIASES: dict[str, str] = {
     "mlx-engine": "mlx",
     "vllm": "vllm",
     "vllm-engine": "vllm",
+    "onnx": "onnx",
+    "onnx-engine": "onnx",
+    "whispercpp": "whispercpp",
+    "whisper.cpp": "whispercpp",
+    "whisper-cpp": "whispercpp",
+    "whispercpp-engine": "whispercpp",
 }
 
 

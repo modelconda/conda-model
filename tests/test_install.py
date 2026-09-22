@@ -84,7 +84,7 @@ def child_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         ),
         (
             {"engine": "vllm"},
-            ["example-model[build=safetensors_*]", "model-format=*=safetensors"],
+            ["example-model[build=gptq_*]", "model-format=*=gptq"],
         ),
         (
             {"engine": "vllm", "fmt": "gptq"},
@@ -102,14 +102,41 @@ def test_install_specs(options: dict[str, str], expected: list[str]) -> None:
     [
         ({"engine": "unknown"}, "unknown engine"),
         ({"engine": "llamacpp", "fmt": "mlx"}, "contradicts"),
+        ({"engine": "vllm", "fmt": "safetensors"}, "contradicts"),
     ],
-    ids=["unknown-engine", "contradictory-format"],
+    ids=["unknown-engine", "contradictory-format", "unpublished-vllm-format"],
 )
 def test_invalid_selection_raises_conda_argument_error(
     options: dict[str, str], message: str
 ) -> None:
     with pytest.raises(ArgumentError, match=message):
         install._install_specs("example-model", **options)
+
+
+@pytest.mark.parametrize(
+    ("engine", "fmt"),
+    [
+        ("onnx", "onnx"),
+        ("onnx-engine", "onnx"),
+        ("whispercpp", "ggml"),
+        ("whisper.cpp", "ggml"),
+        ("whisper-cpp", "ggml"),
+        ("whispercpp-engine", "ggml"),
+    ],
+)
+def test_roster_engine_aliases_select_published_formats(engine: str, fmt: str) -> None:
+    assert install._install_specs("example-model", engine=engine) == [
+        f"example-model[build={fmt}_*]",
+        f"model-format=*={fmt}",
+    ]
+
+
+@pytest.mark.parametrize("quant", ["IQ2_XS", "iq2_xs", "iq2xs"])
+def test_iq2_quant_selection_uses_normalized_recipe_token(quant: str) -> None:
+    assert install._install_specs("ling-mini-2.0", fmt="gguf", quant=quant) == [
+        "ling-mini-2.0[build=gguf_iq2xs_*]",
+        "model-format=*=gguf",
+    ]
 
 
 def test_programmatic_dry_run_ignores_process_arguments(
