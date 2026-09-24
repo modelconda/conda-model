@@ -73,7 +73,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_111  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1112  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -86,16 +86,14 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_111
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1112
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.3.0.10760-...
 ```
 
-Build numbers prefer MLX on Apple Silicon and GGUF elsewhere. Other native solver preferences can
-take precedence. On Apple Silicon, classic avoids the `nomkl` tracked feature pulled in by MLX's
-NumPy dependency before comparing build numbers, so a bare install can choose GGUF. The pinned
-llama.cpp 0.3.0.10760 is available in `current_repodata.json`, making that GGUF solution available
-without a full-index retry. Select MLX explicitly with
+Build numbers prefer GGUF on every subdir; MLX and GPTQ are selected explicitly. The pinned
+llama.cpp 0.3.0.10760 is available in `current_repodata.json`, so the GGUF default resolves without
+a full-index retry. Select MLX explicitly with
 `conda install "qwen2.5-0.5b[build=mlx_*]"`, or select a specific format and quantization with a build
 bracket, such as `conda install "qwen2.5-0.5b[build=gguf_q80_*]"`.
 
