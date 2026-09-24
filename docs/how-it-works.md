@@ -56,10 +56,8 @@ silently override an engine you chose deliberately.
 
 So format/engine is **chosen explicitly by the user** — a build-string variant selected by MatchSpec
 (`[build=gguf_*]` → llama.cpp, `[build=gptq_*]` → vLLM, `[build=mlx_*]` → MLX, `[build=onnx_*]` →
-ONNX). Build numbers prefer the platform default among available candidates. Classic minimizes
-tracked features first. MLX's NumPy dependency pulls in BLAS with the `nomkl` feature, so classic
-can prefer GGUF on Apple Silicon. The pinned llama.cpp 0.3.0.10760 is included in
-`current_repodata.json`. Full repodata does not override that feature preference. Hardware virtual
+ONNX). Build numbers prefer `gguf_q4km_*` on every subdir; MLX and GPTQ are explicit-only. The
+pinned llama.cpp 0.3.0.10760 is included in `current_repodata.json`. Hardware virtual
 packages do exactly one job:
 **refuse** a pick the machine can't run. They never *choose*. You get the engine you asked for, or a
 clear refusal, never a silent substitution.
