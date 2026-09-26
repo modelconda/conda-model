@@ -97,6 +97,10 @@ a full-index retry. Select MLX explicitly with
 `conda install "qwen2.5-0.5b[build=mlx_*]"`, or select a specific format and quantization with a build
 bracket, such as `conda install "qwen2.5-0.5b[build=gguf_q80_*]"`.
 
+On Apple Silicon the classic solver weighs tracked features before build numbers, and MLX's NumPy
+dependency pulls in the `nomkl` feature — so a bare classic solve can pick MLX over the higher GGUF
+tier. Use libmamba, full repodata, or an explicit build glob when the format matters.
+
 ##### Optional sugar: `conda model install`
 
 `conda model install` is **pure client-side sugar** over the same packages — it translates
