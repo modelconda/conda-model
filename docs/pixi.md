@@ -93,7 +93,8 @@ for the user or CI job that configured it to manage.
 ## Trying it against the local channel
 
 Run `pixi run --locked --environment package build-channel` first so `./channel` exists, then point a
-fresh workspace at it:
+fresh workspace at it (use `build-forge-channel` + `./channel-forge` + conda-forge for the conda-forge
+channel):
 
 ```toml
 # pixi.toml

@@ -43,9 +43,16 @@ Build the checked-in recipes once (writes `./channel` and installs nothing):
 pixi run --locked --environment package build-channel
 ```
 
-> The commands below use `-c ./channel -c defaults`; a shipped product would say `-c model-forge`.
-> Model packages contain metadata pointers. This walkthrough selects Qwen 0.5B in GGUF Q4_K_M,
-> whose 491 MB weight file is fetched and verified on first use.
+The same recipe tree also builds a conda-forge variant (`./channel-forge`):
+
+```bash
+pixi run --locked --environment package build-forge-channel
+```
+
+> The commands below use `-c ./channel -c defaults`; the conda-forge channel is used identically
+> with `-c ./channel-forge -c conda-forge`. A shipped product would say `-c model-forge` (or
+> `-c conda-model-forge`). Model packages contain metadata pointers. This walkthrough selects Qwen
+> 0.5B in GGUF Q4_K_M, whose 491 MB weight file is fetched and verified on first use.
 
 ### Conda — with the plugin
 
@@ -315,6 +322,12 @@ Build and exercise the canonical packages with:
 
 ```bash
 pixi run --locked --environment package test-channel
+```
+
+Build and exercise the conda-forge channel the same way:
+
+```bash
+pixi run --locked --environment package test-forge-channel
 ```
 
 The optional 491 MB package-owned model is built only when requested:
