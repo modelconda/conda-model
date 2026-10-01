@@ -78,6 +78,7 @@ _ENGINE_LABEL = {
     "vllm-engine": "vllm",
     "whispercpp-engine": "whisper.cpp",
     "onnx-engine": "onnx",
+    "airllm-engine": "airllm",
 }
 
 

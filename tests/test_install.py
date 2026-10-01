@@ -90,8 +90,30 @@ def child_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
             {"engine": "vllm", "fmt": "gptq"},
             ["example-model[build=gptq_*]", "model-format=*=gptq"],
         ),
+        (
+            {"engine": "airllm"},
+            ["example-model[build=safetensors_*]", "model-format=*=safetensors"],
+        ),
+        (
+            {"engine": "airllm-engine", "quant": "bf16"},
+            [
+                "example-model[build=safetensors_bf16_*]",
+                "model-format=*=safetensors",
+            ],
+        ),
     ],
-    ids=["default", "format", "format-quant", "quant", "llama", "mlx", "vllm", "gptq"],
+    ids=[
+        "default",
+        "format",
+        "format-quant",
+        "quant",
+        "llama",
+        "mlx",
+        "vllm",
+        "gptq",
+        "airllm",
+        "airllm-bf16",
+    ],
 )
 def test_install_specs(options: dict[str, str], expected: list[str]) -> None:
     assert install._install_specs("example-model", **options) == expected
@@ -103,8 +125,14 @@ def test_install_specs(options: dict[str, str], expected: list[str]) -> None:
         ({"engine": "unknown"}, "unknown engine"),
         ({"engine": "llamacpp", "fmt": "mlx"}, "contradicts"),
         ({"engine": "vllm", "fmt": "safetensors"}, "contradicts"),
+        ({"engine": "airllm", "fmt": "gguf"}, "contradicts"),
     ],
-    ids=["unknown-engine", "contradictory-format", "unpublished-vllm-format"],
+    ids=[
+        "unknown-engine",
+        "contradictory-format",
+        "unpublished-vllm-format",
+        "airllm-gguf",
+    ],
 )
 def test_invalid_selection_raises_conda_argument_error(
     options: dict[str, str], message: str
