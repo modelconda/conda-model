@@ -2,6 +2,7 @@ import io
 import json
 import os
 import stat
+import time
 from concurrent.futures import ThreadPoolExecutor
 from errno import EXDEV
 from hashlib import sha256
@@ -455,7 +456,20 @@ def test_cross_filesystem_copy_is_world_readable_under_restrictive_umask(
     assert stat.S_IMODE(os.stat(installed).st_mode) == 0o644
 
 
-def test_complete_model_hashes_each_file_once(tmp_path, monkeypatch):
+def _count_hashes(monkeypatch) -> list[str]:
+    """Record every full hash ``fetch.file_verified`` performs."""
+    real = fetch.verified_stat
+    calls: list[str] = []
+
+    def counted(path, digest, size, **kwargs):
+        calls.append(path)
+        return real(path, digest, size, **kwargs)
+
+    monkeypatch.setattr(fetch, "verified_stat", counted)
+    return calls
+
+
+def _two_file_model(tmp_path):
     payloads = [b"first", b"second"]
     pointer = _pointer(
         [_file("first.gguf", payloads[0]), _file("second.gguf", payloads[1])]
@@ -463,20 +477,231 @@ def test_complete_model_hashes_each_file_once(tmp_path, monkeypatch):
     prefix, model_dir, pointer_path = _installed_pointer(tmp_path, pointer)
     for file, payload in zip(pointer["files"], payloads, strict=True):
         (model_dir / file["filename"]).write_bytes(payload)
-    real_file_matches = ensure.file_matches
-    calls = []
+    return pointer, prefix, model_dir, pointer_path
 
-    def counted(path, digest, size):
-        calls.append(path)
-        return real_file_matches(path, digest, size)
 
-    monkeypatch.setattr(ensure, "file_matches", counted)
+def test_complete_model_hashes_each_file_once(tmp_path, monkeypatch):
+    _pointer_data, prefix, model_dir, pointer_path = _two_file_model(tmp_path)
+    calls = _count_hashes(monkeypatch)
 
     assert ensure.ensure_weights(str(pointer_path), str(prefix)) == str(model_dir)
     assert calls == [
         str(model_dir / "first.gguf"),
         str(model_dir / "second.gguf"),
     ]
+
+
+posix_only = pytest.mark.skipif(
+    os.name == "nt", reason="verification stamps are POSIX-only"
+)
+
+
+@posix_only
+def test_second_ensure_skips_hashing_via_stamps(tmp_path, monkeypatch):
+    _pointer_data, prefix, model_dir, pointer_path = _two_file_model(tmp_path)
+    ensure.ensure_weights(str(pointer_path), str(prefix))
+    calls = _count_hashes(monkeypatch)
+
+    assert ensure.ensure_weights(str(pointer_path), str(prefix)) == str(model_dir)
+    assert calls == []
+    stamps = sorted(Path(paths.verified_dir(str(prefix))).iterdir())
+    assert len(stamps) == 2
+    entry = os.lstat(model_dir / "first.gguf")
+    assert json.loads(
+        (
+            Path(paths.verified_dir(str(prefix)))
+            / f"{sha256(b'first').hexdigest()}-{entry.st_dev}-{entry.st_ino}.json"
+        ).read_text(encoding="utf-8")
+    ) == {"size": 5, "mtime_ns": entry.st_mtime_ns, "ctime_ns": entry.st_ctime_ns}
+
+
+@posix_only
+def test_full_verify_always_hashes(tmp_path, monkeypatch):
+    _pointer_data, prefix, _model_dir, pointer_path = _two_file_model(tmp_path)
+    ensure.ensure_weights(str(pointer_path), str(prefix))
+    calls = _count_hashes(monkeypatch)
+
+    ensure.ensure_weights(str(pointer_path), str(prefix), full_verify=True)
+    ensure.ensure_weights(str(pointer_path), str(prefix), full_verify=True)
+
+    assert len(calls) == 4
+
+
+def _stamped_file(tmp_path, payload=b"verified"):
+    prefix = str(tmp_path / "prefix")
+    path = tmp_path / "model.gguf"
+    path.write_bytes(payload)
+    old = 1_000_000_000 * 10**9
+    os.utime(path, ns=(old, old))  # a distinct mtime, so any later write moves it
+    digest = sha256(payload).hexdigest()
+    assert fetch.file_verified(str(path), digest, len(payload), prefix)
+    time.sleep(0.05)  # step past a coarse filesystem timestamp tick
+    return prefix, path, digest
+
+
+def _rewrite_same_bytes(path: Path) -> None:
+    path.write_bytes(path.read_bytes())
+
+
+def _link_elsewhere(path: Path) -> None:
+    os.link(path, path.with_name("another-env-link"))
+
+
+def _restore_mtime(path: Path) -> None:
+    entry = os.stat(path)
+    os.utime(path, ns=(entry.st_atime_ns, entry.st_mtime_ns))  # same mtime, new ctime
+
+
+@posix_only
+@pytest.mark.parametrize(
+    "change", [_rewrite_same_bytes, _link_elsewhere, _restore_mtime]
+)
+def test_any_inode_change_forces_a_rehash(tmp_path, monkeypatch, change):
+    prefix, path, digest = _stamped_file(tmp_path)
+    calls = _count_hashes(monkeypatch)
+    assert fetch.file_verified(str(path), digest, path.stat().st_size, prefix)
+    assert calls == []
+
+    change(path)
+
+    assert fetch.file_verified(str(path), digest, path.stat().st_size, prefix)
+    assert calls == [str(path)]
+    # ... and the fresh stamp makes the next check quick again.
+    assert fetch.file_verified(str(path), digest, path.stat().st_size, prefix)
+    assert calls == [str(path)]
+
+
+@posix_only
+def test_same_size_corruption_is_never_masked_by_a_stamp(tmp_path):
+    prefix, path, digest = _stamped_file(tmp_path)
+    path.write_bytes(b"corrupt!")  # same size as b"verified"
+
+    assert not fetch.file_verified(str(path), digest, 8, prefix)
+
+
+@posix_only
+@pytest.mark.parametrize(
+    "stamp",
+    ["{not json", "[]", '{"size": 8}', '{"size": "8", "mtime_ns": 1}', "\udcff"],
+)
+def test_corrupt_stamp_falls_back_to_hashing(tmp_path, monkeypatch, stamp):
+    prefix, path, digest = _stamped_file(tmp_path)
+    (stamp_path,) = Path(paths.verified_dir(prefix)).iterdir()
+    stamp_path.write_bytes(stamp.encode("utf-8", "surrogateescape"))
+    calls = _count_hashes(monkeypatch)
+
+    assert fetch.file_verified(str(path), digest, 8, prefix)
+    assert calls == [str(path)]
+    assert json.loads(stamp_path.read_text(encoding="utf-8"))["size"] == 8
+
+
+@posix_only
+def test_unwritable_cache_only_costs_a_rehash(tmp_path, monkeypatch):
+    payload = b"verified"
+    path = tmp_path / "model.gguf"
+    path.write_bytes(payload)
+    monkeypatch.setattr(
+        fetch.paths,
+        "prepare_cache_dir",
+        lambda prefix: (_ for _ in ()).throw(PermissionError("read-only cache")),
+    )
+    calls = _count_hashes(monkeypatch)
+    digest = sha256(payload).hexdigest()
+
+    for _ in range(2):
+        assert fetch.file_verified(str(path), digest, 8, str(tmp_path / "prefix"))
+    assert len(calls) == 2
+
+
+def test_windows_always_hashes_in_full(tmp_path, monkeypatch):
+    payload = b"verified"
+    path = tmp_path / "model.gguf"
+    path.write_bytes(payload)
+    digest = sha256(payload).hexdigest()
+    prefix = str(tmp_path / "prefix")
+    calls = _count_hashes(monkeypatch)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fetch.os, "name", "nt")
+        for _ in range(2):
+            assert fetch.file_verified(str(path), digest, 8, prefix)
+
+    assert len(calls) == 2
+    assert not os.path.exists(paths.verified_dir(prefix))
+
+
+@posix_only
+def test_publish_records_a_stamp_so_the_first_run_is_quick(tmp_path, monkeypatch):
+    payload = b"verified"
+    file = _file("model.gguf", payload)
+    pointer = _pointer([file])
+    prefix, model_dir, pointer_path = _installed_pointer(tmp_path, pointer)
+    monkeypatch.setattr(
+        fetch.urllib.request, "urlopen", lambda *args, **kwargs: _response(payload)
+    )
+    installed = ensure.ensure_weights(str(pointer_path), str(prefix))
+    entry = os.lstat(installed)
+    stamp = Path(paths.verified_dir(str(prefix))) / (
+        f"{file['source_sha256']}-{entry.st_dev}-{entry.st_ino}.json"
+    )
+    assert (
+        json.loads(stamp.read_text(encoding="utf-8"))["ctime_ns"] == entry.st_ctime_ns
+    )
+    calls = _count_hashes(monkeypatch)
+
+    assert ensure.ensure_weights(str(pointer_path), str(prefix)) == installed
+    assert calls == []
+
+
+@posix_only
+def test_on_verify_reports_whole_model_bytes_only_while_hashing(tmp_path):
+    _pointer_data, prefix, _model_dir, pointer_path = _two_file_model(tmp_path)
+    seen = []
+
+    def on_verify(filename, done, total):
+        seen.append((filename, done, total))
+
+    ensure.ensure_weights(str(pointer_path), str(prefix), on_verify=on_verify)
+    assert seen == [("first.gguf", 5, 11), ("second.gguf", 11, 11)]
+
+    seen.clear()
+    ensure.ensure_weights(str(pointer_path), str(prefix), on_verify=on_verify)
+    assert seen == []
+
+
+@posix_only
+def test_gc_drops_stamps_of_reclaimed_blobs_only(tmp_path):
+    prefix = tmp_path / "prefix"
+    cache = Path(paths.prepare_cache_dir(str(prefix)))
+    kept, reclaimed = cache / ("a" * 64 + ".gguf"), cache / ("b" * 64 + ".gguf")
+    kept.write_bytes(b"kept")
+    reclaimed.write_bytes(b"gone")
+    env_dir = prefix / "share" / "conda-model" / "live"
+    env_dir.mkdir(parents=True)
+    os.link(kept, env_dir / "model.gguf")  # still referenced, so not reclaimed
+    stamps = Path(paths.verified_dir(str(prefix)))
+    stamps.mkdir()
+    kept_stamp = stamps / ("a" * 64 + "-1-2.json")
+    gone_stamp = stamps / ("b" * 64 + "-1-2.json")
+    other = stamps / "notes.txt"
+    for path in (kept_stamp, gone_stamp, other):
+        path.write_text("{}", encoding="utf-8")
+    _write_package_record(prefix, "share/conda-model/live/model.gguf")
+
+    assert gc.sweep(str(prefix)) == [str(reclaimed)]
+
+    assert kept_stamp.exists() and other.exists()
+    assert not gone_stamp.exists()
+
+
+def test_stamp_sweep_ignores_unowned_cache(tmp_path):
+    cache = tmp_path / "cache"
+    stamp = Path(paths.verified_root(str(cache))) / ("c" * 64 + "-1-2.json")
+    stamp.parent.mkdir(parents=True)
+    stamp.write_text("{}", encoding="utf-8")
+
+    assert gc.sweep_stamps(str(cache)) == []
+    assert stamp.exists()
 
 
 def test_directory_never_counts_as_materialized(tmp_path):

@@ -19,6 +19,7 @@ _ENGINE_FORMATS: dict[str, tuple[str, ...]] = {
     "vllm": ("gptq",),
     "onnx": ("onnx",),
     "whispercpp": ("ggml",),
+    "airllm": ("safetensors",),
 }
 _ENGINE_ALIASES: dict[str, str] = {
     "llamacpp": "llamacpp",
@@ -35,6 +36,8 @@ _ENGINE_ALIASES: dict[str, str] = {
     "whisper.cpp": "whispercpp",
     "whisper-cpp": "whispercpp",
     "whispercpp-engine": "whispercpp",
+    "airllm": "airllm",
+    "airllm-engine": "airllm",
 }
 
 

@@ -75,26 +75,39 @@ def _files_present(ptr: dict) -> bool:
     return True
 
 
-def _ensure_weights(ptr: dict) -> str | None:
-    """Return fully verified weights, or render one materialization failure."""
+def _ensure_weights(ptr: dict, *, full_verify: bool = False) -> str | None:
+    """Return fully verified weights, or render one materialization failure.
+
+    A ``verifying weights`` status line shows only while a file is really hashed (a first run, or
+    ``full_verify`` for ``fetch``); repeat runs skip the hash via verification stamps.
+    """
     from conda_model_runtime.ensure import ensure_weights
     from conda_model_runtime.exceptions import (
         ModelMaterializationError,
         PointerValidationError,
     )
+    from conda_model_runtime.progress import ensure_reporter
 
+    model_id = ptr.get("model_id", "?")
     p = ptr.get("_pointer_path")
     if not p:
-        _err(f"conda model: pointer path missing for '{ptr.get('model_id', '?')}'")
+        _err(f"conda model: pointer path missing for '{model_id}'")
         return None
+    line, verifying = ensure_reporter(model_id, enabled=not dispatch.verbose_enabled())
+
     try:
-        return ensure_weights(p)
-    except (PointerValidationError, ModelMaterializationError, OSError) as exc:
-        _err(
-            f"conda model: failed to materialize weights for "
-            f"'{ptr.get('model_id', '?')}': {exc}"
+        return ensure_weights(
+            p,
+            full_verify=full_verify,
+            on_verify=verifying,
+            before_fetch=line.clear,
         )
+    except (PointerValidationError, ModelMaterializationError, OSError) as exc:
+        line.clear()
+        _err(f"conda model: failed to materialize weights for '{model_id}': {exc}")
         return None
+    finally:
+        line.clear()
 
 
 def _weights_status(ptr: dict) -> str:
@@ -179,29 +192,29 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         dest="format",
         default=None,
         metavar="FORMAT",
-        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml)",
+        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml, safetensors)",
     )
     p_install.add_argument(
         "--engine",
         dest="engine",
         default=None,
         metavar="ENGINE",
-        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp)",
+        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp, airllm)",
     )
     p_install.add_argument(
         "--quant",
         dest="quant",
         default=None,
         metavar="QUANT",
-        help="quantization to select (e.g. q4_k_m, q8_0, 4bit)",
+        help="quantization to select (e.g. q4_k_m, q8_0, 4bit, bf16)",
     )
     p_run = sub.add_parser(
         "run",
         help="run an installed model ONE-SHOT (needs input; see `conda model chat` "
         "for interactive)",
         epilog="Anything after a `--` is passed verbatim to the engine's own binary "
-        '(e.g. `conda model run qwen2.5-0.5b "hi" -- --temp 0.1`). vLLM '
-        "one-shot has no CLI, so its passthrough is ignored with a note.",
+        '(e.g. `conda model run qwen2.5-0.5b "hi" -- --temp 0.1`). vLLM and AirLLM '
+        "one-shot have no CLI, so their passthrough is ignored with a note.",
     )
     _add_target(p_run)
     p_run.add_argument("model", help="model name (see `conda model list`)")
@@ -216,6 +229,15 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         default=None,
         help="audio file for a speech-to-text model (wav/mp3/flac ...)",
+    )
+    # Long form only: conda's own pre-parser owns `-v/--verbose` (dest `verbosity`), and a distinct
+    # dest keeps ours from colliding with it in the shared namespace.
+    p_run.add_argument(
+        "--verbose",
+        dest="model_verbose",
+        action="store_true",
+        help="show the engine's raw output (AirLLM: per-token progress bars) instead of "
+        "the one-line progress summary",
     )
     # NB: no `-p` short flag -- it is taken by the -p/--prefix env selector above.
     p_run.add_argument(
@@ -409,7 +431,8 @@ def _cmd_fetch(prefix: str, models: list[str]) -> int:
     shared cache before tests). With no model names it prefetches every installed model. Returns
     non-zero if ANY named/installed model's weights could not be made present, so a CI step fails
     loudly rather than deferring the failure to run time. Uses the SAME check-first `_ensure_weights`
-    the run path uses, so it is a no-op for already-present weights and for gate/solve-only models."""
+    the run path uses, so it downloads nothing for already-present weights and for gate/solve-only
+    models -- but it re-hashes present files in full (`full_verify`), ignoring verification stamps."""
     pointers = _load_pointers(prefix)
     if models:
         targets = {}
@@ -433,7 +456,7 @@ def _cmd_fetch(prefix: str, models: list[str]) -> int:
         if not (ptr.get("files") or []):
             print(f"conda model: {mid} is gate/solve-only — no weights to fetch")
             continue
-        weights = _ensure_weights(ptr)
+        weights = _ensure_weights(ptr, full_verify=True)
         if weights is not None:
             print(f"conda model: {mid} weights present — {weights}")
         else:
@@ -476,8 +499,9 @@ def _cmd_run(
             "  Running is wired for: text-generation (llama.cpp GGUF all platforms, MLX on Apple,"
         )
         _err(
-            "  vLLM on a CUDA box), speech-to-text (whisper.cpp), and image-text-to-text (llama.cpp"
+            "  vLLM on a CUDA box, AirLLM safetensors), speech-to-text (whisper.cpp), and"
         )
+        _err("  image-text-to-text (llama.cpp")
         _err(
             "  vision). onnx installs and gates on hardware but ships no run path here; the pointer's"
         )
@@ -549,7 +573,10 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
     if handler is None:
         _err(f"conda model chat: the '{engine}' engine has no interactive REPL.")
         _err(f'  one-shot:  conda model run   {model} "your prompt"')
-        _err(f"  endpoint:  conda model serve {model}     (then use any OpenAI client)")
+        if _serve_handler_for(ptr) is not None:
+            _err(
+                f"  endpoint:  conda model serve {model}     (then use any OpenAI client)"
+            )
         return 2
 
     weights = _ensure_weights(ptr)  # lazy, check-first materialization on first use
@@ -645,6 +672,8 @@ def execute(args: argparse.Namespace) -> int:
     if args.cmd == "info":
         return _cmd_info(prefix, args.model)
     if args.cmd == "run":
+        if getattr(args, "model_verbose", False):
+            os.environ[dispatch.VERBOSE_ENV] = "1"
         extra = _split_passthrough()
         # argparse folded the post-`--` tokens onto the tail of the positional prompt; strip them back
         # off so the real prompt is just the user's text (and `--` flags go only to the engine binary).

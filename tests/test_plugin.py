@@ -266,14 +266,58 @@ def test_runtime_usage_errors_name_cm(capsys):
 def test_runtime_materialization_uses_cm_progress_prefix(monkeypatch):
     calls = []
 
-    def ensure_weights(pointer, prefix, *, progress_prefix):
-        calls.append((pointer, prefix, progress_prefix))
+    def ensure_weights(pointer, prefix, *, progress_prefix, full_verify, **hooks):
+        calls.append((pointer, prefix, progress_prefix, full_verify))
         return "/weights"
 
     monkeypatch.setattr(cli.ensure, "ensure_weights", ensure_weights)
 
     assert cli._ensure_present("/pointer.json", "/prefix", "model") == "/weights"
-    assert calls == [("/pointer.json", "/prefix", "cm")]
+    assert calls == [("/pointer.json", "/prefix", "cm", False)]
+
+
+def _fetch_pointer(tmp_path: Path) -> tuple[str, dict]:
+    ptr_path = tmp_path / "share" / "conda-model" / "model" / "conda-model.json"
+    return str(ptr_path), {
+        "model_id": "model",
+        "files": [{"filename": "model.gguf"}],
+        "_pointer_path": str(ptr_path),
+    }
+
+
+def test_runtime_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
+    ptr_path, pointer = _fetch_pointer(tmp_path)
+    seen = []
+    monkeypatch.setattr(cli, "_load_pointer", lambda prefix, model: (ptr_path, pointer))
+    monkeypatch.setattr(
+        cli.ensure,
+        "ensure_weights",
+        lambda *args, full_verify, **kwargs: seen.append(full_verify) or "/w",
+    )
+    monkeypatch.setattr(cli.dispatch, "_run_handler_for", lambda ptr: lambda *args: 0)
+
+    assert cli._cmd_fetch("/prefix", ["model"]) == 0
+    assert cli._cmd_run("/prefix", "model", "hi", []) == 0
+    assert seen == [True, False]
+
+
+def test_plugin_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
+    from conda_model_runtime import ensure
+
+    _, pointer = _fetch_pointer(tmp_path)
+    pointer.update(engine="llamacpp-engine", task="text-generation")
+    seen = []
+    monkeypatch.setattr(subcommand, "_load_pointers", lambda prefix: {"model": pointer})
+    monkeypatch.setattr(
+        ensure,
+        "ensure_weights",
+        lambda path, *, full_verify, **kwargs: seen.append(full_verify) or "/w",
+    )
+    monkeypatch.setattr(subcommand, "_run_handler_for", lambda ptr: lambda *a: 0)
+
+    assert subcommand._cmd_fetch("/prefix", ["model"]) == 0
+    assert subcommand._cmd_run("/prefix", "model", text="hi") == 0
+    assert seen == [True, False]
 
 
 def test_runtime_dispatches_supported_verbs(monkeypatch):

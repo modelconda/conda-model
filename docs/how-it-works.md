@@ -15,16 +15,17 @@ the stock libmamba solver reading normal metadata.
 - **Model packages** (`qwen2.5-0.5b`, `qwen2.5-7b`, …) are bare-named; the weight `format`/`quant`
   are build-string variants (`{format}_{quant}_{hash}_{build_number}`) selected by MatchSpec. They carry no weights
   — just a small pointer file (see below) and `depends` edges to a compatible engine.
-- **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `whispercpp-engine`,
-  `onnx-engine`) depend on the real runtime (`llama.cpp`, `vllm`, …) and declare their hardware
-  needs.
+- **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `airllm-engine`,
+  `whispercpp-engine`, `onnx-engine`) depend on the real runtime (`llama.cpp`, `vllm`, `airllm`, …)
+  and declare their hardware needs.
 - **Tool packages** (`doc-summarizer`) list a model in their own `run` dependencies.
 
 Two kinds of constraint make the match trustworthy:
 
 **Format → engine.** Each model build depends on an engine that can load its format. GGUF
-builds require `llamacpp-engine`, GPTQ builds require `vllm-engine`, and MLX builds require
-`mlx-engine`. These dependencies do not exclude an unrelated model using another engine.
+builds require `llamacpp-engine`, GPTQ builds require `vllm-engine`, MLX builds require
+`mlx-engine`, and unquantized `safetensors` builds require `airllm-engine`. These dependencies do
+not exclude an unrelated model using another engine.
 
 Different-format models can share an environment when their runtime dependencies are compatible.
 The optional `model-format` package enforces one format across the environment when explicitly
@@ -47,6 +48,16 @@ Be honest about `__gpu_mem`: it's a coarse floor, not a fit model. Real headroom
 context length, and KV-cache size, none of which a single `>=N` captures. It reliably catches the
 gross mismatch ("40 GB-class stack on an 8 GB card"); it is not a right-sizing tool.
 
+For AirLLM builds, `__gpu_mem` means something different: a **per-layer** floor. AirLLM streams
+one decoder layer at a time from disk, so `llama-3.3-70b[build=safetensors_*]` declares
+`__gpu_mem >=4` while its GGUF build declares `>=48`. On a 4 GB GPU the GGUF build is refused and
+the safetensors build installs. The real limits then move off the solver: free disk space (the
+checkpoint plus a same-sized layer split), host RAM, and disk bandwidth. Per-token time is roughly
+model bytes ÷ disk bandwidth, which is why AirLLM is `run`-only. Its output is condensed to one
+stderr status line, drawn by the `conda-model-airllm` adapter before it imports torch, so the
+multi-second import is visible (`⠸ tinyllama-1.1b  token 8  ▰▰▰▰▰▰▱▱▱▱  layer 14/22 · 2.2 s/tok · 15s`), plus a `✓`
+summary; `--verbose` or `CONDA_MODEL_VERBOSE=1` shows AirLLM's raw per-token progress instead.
+
 ### You pick the engine; the solver only refuses
 
 The tempting move is to let conda auto-select an engine per host (laptop → llama.cpp, GPU box →
@@ -55,8 +66,9 @@ capable hardware *both* builds are satisfiable and the solver's tiebreak is arbi
 silently override an engine you chose deliberately.
 
 So format/engine is **chosen explicitly by the user** — a build-string variant selected by MatchSpec
-(`[build=gguf_*]` → llama.cpp, `[build=gptq_*]` → vLLM, `[build=mlx_*]` → MLX, `[build=onnx_*]` →
-ONNX). Build numbers prefer `gguf_q4km_*` on every subdir; MLX and GPTQ are explicit-only. The
+(`[build=gguf_*]` → llama.cpp, `[build=gptq_*]` → vLLM, `[build=mlx_*]` → MLX,
+`[build=safetensors_*]` → AirLLM, `[build=onnx_*]` → ONNX). Build numbers prefer `gguf_q4km_*` on
+every subdir; MLX, GPTQ, and safetensors are explicit-only. The
 pinned llama.cpp 0.3.0.10760 is included in `current_repodata.json`. Hardware virtual
 packages do exactly one job:
 **refuse** a pick the machine can't run. They never *choose*. You get the engine you asked for, or a
@@ -145,9 +157,57 @@ file instead of guessing.
 Cache cleanup removes only unreferenced digest-named files from a cache carrying the conda-model
 ownership marker. An unmarked nonempty cache override is not adopted or cleaned. `conda model list`
 and `info` avoid hashing multi-gigabyte files. Their `present` status means every declared file is a
-regular file of the expected size. Explicit fetch and launch operations perform the full digest
-check. An explicit `CONDA_MODEL_CACHE` may be shared by unrelated roots, so automatic cleanup never
-deletes its cache blobs. The user who configured that location manages its retention.
+regular file of the expected size. `fetch` always performs the full digest check; launch operations
+perform it unless a verification stamp proves the file unchanged (below). An explicit
+`CONDA_MODEL_CACHE` may be shared by unrelated roots, so automatic cleanup never deletes its cache
+blobs. The user who configured that location manages its retention.
+
+### Verification stamps
+
+Hashing every file on every launch costs seconds for a 2 GB model and minutes for a 140 GB one. So
+after a file verifies in full, the runtime records a stamp at
+`<cache>/verified/<sha256>-<st_dev>-<st_ino>.json` holding the file's size, `mtime_ns`, and
+`ctime_ns`. A later `run`, `chat`, or `serve` (and `python -m conda_model_runtime.ensure`) skips the
+hash when the file is the same inode with the same size and times. The stamp is keyed on the inode:
+an environment hardlink shares its cache blob's stamp, and a copied file gets its own. Publishing a
+fetched file records its stamp, so the first run after a download does not hash it again. The file
+is stamped only after the atomic rename, because the rename itself moves ctime.
+
+Why that is sound: on POSIX a user cannot set ctime. Any write, truncate, `chmod`, `utime`, link,
+unlink, or rename moves it, so content cannot change without invalidating the stamp. Hardlinking a
+blob into a new environment therefore costs one re-hash. The stamps live in the same user-writable
+cache as the blobs, so they add no new trust boundary: anyone who could forge a stamp could equally
+replace the blob. A stamp cannot catch silent media corruption that leaves the inode untouched.
+`fetch` (`conda model fetch`, `cm fetch`) ignores stamps and re-hashes every file, which makes it the
+explicit re-verify verb for CI. A corrupt or unreadable stamp counts as absent. A stamp that cannot
+be written (for example, a read-only cache) only means the next launch hashes again. Windows always
+hashes in full, because `st_ctime` is creation time there and mtime can be set by users. Cache
+cleanup removes the stamps of blobs it has reclaimed.
+
+### Derived layer shards (AirLLM)
+
+Before its first run, AirLLM splits the checkpoint into one file per layer. The split is written to
+`<cache>/derived/airllm/<key>/`, never into the environment's verified weights directory. `key`
+digests the AirLLM version, the shard format, and every declared file's name and SHA-256, so
+environments with identical weights share one split. The split runs once under an exclusive lock
+and is marked `.complete` only after AirLLM's load returns cleanly; a partial split is discarded and
+redone. Before splitting, it requires free space of 1.1 × the declared weight bytes and otherwise
+fails with a disk-space diagnostic.
+
+The split is produced inside the environment by the `conda-model-airllm` adapter (which
+`airllm-engine` depends on); the runtime only hands off to its `conda-model-airllm run` script. One
+adapter process takes the lock, ensures the environment's reference token, and, when the split is
+missing, constructs the model (AirLLM splits, then loads) before writing `.complete`. It releases
+the lock before generating, which is safe because the environment's token keeps the split from
+being collected. The on-disk contract (`.lock`, `.ref`, `.retain`, `.complete`, the
+`.airllm-ref-<key>` token) and its cleanup stay in the runtime, because `conda remove` runs cleanup
+from `base`, where the adapter is never installed.
+
+Refcounting follows the weights rule. `<derived>/.ref` is hardlinked into each environment's model
+directory, so its link count is the number of environments using the split. Environment cleanup
+reaps a token once its pointer is gone, and cache cleanup deletes a derived directory whose `.ref`
+has no other links. When the cache is on another filesystem the hardlink is impossible: the split
+is kept, marked `.retain`, never collected automatically, and one notice is printed.
 
 ## 3. The run verb — orchestration, not inference
 
@@ -182,6 +242,7 @@ The supported command matrix is explicit:
 | text-generation        | `llamacpp-engine`       | yes   | yes    | yes     |
 | text-generation        | `mlx-engine`            | yes   | yes    | yes     |
 | text-generation        | `vllm-engine`           | yes   | no     | yes     |
+| text-generation        | `airllm-engine`         | yes   | no     | no      |
 | speech-to-text         | `whispercpp-engine`     | yes   | no     | no      |
 | image-text-to-text     | `llamacpp-engine`       | yes   | no     | no      |
 | embedding              | `llamacpp-engine`       | no    | no     | no      |
@@ -202,9 +263,15 @@ The dispatch logic lives in a conda-free package, `conda-model-runtime`
 - `dispatch.py` — the single source of truth for engine → argv hand-off.
 - `ensure.py` — lazy, idempotent weight materialization (check-first).
 - `fetch.py` — streaming download + sha256 verify + atomic move.
-- `paths.py` — resolves the shared cache and env-local weight paths.
-- `exceptions.py` — public pointer and materialization errors.
-- `gc.py` — ownership-checked cache cleanup.
+- `paths.py` — resolves the shared cache and env-local weight paths, and names the files in a
+  derived layer-shard directory (the contract shared with the AirLLM adapter).
+- `exceptions.py` — public pointer, materialization, and disk-space errors.
+- `gc.py` — ownership-checked cache cleanup, including derived layer shards.
+
+The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate
+package that only AirLLM environments install: `layer_shards.py` produces the derived split,
+`driver.py` loads and generates with AirLLM, and `cli.py` is the `conda-model-airllm run` script
+the runtime hands off to.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
 The plugin (`plugin/conda_model_plugin/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
