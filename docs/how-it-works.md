@@ -1,20 +1,26 @@
 # How it works
 
-An inference stack is three ecosystems stapled together: system libraries, a Python (or native)
+For the connected visual overview, start with
+[architecture](explanation/architecture.md). This page is the implementation
+reference for [the model tutorial](tutorials/first-model.md) and
+[the application tutorial](tutorials/first-application.md).
+
+An inference stack combines system libraries, a Python (or native)
 engine, and model weights. conda-model puts all three in one solver graph so `conda install`
-resolves the whole thing — matched to your hardware, refused when it can't run.
+resolves the whole thing. Declared engine and platform requirements reject
+incompatible combinations. Capacity checks require the plugin to report VRAM.
 
 There are three moving parts: the **packages** the solver reasons over, the **pointer file** each
 model install leaves on disk, and the **run verb** that turns a model name into a running process.
 
 ## 1. The packages, and the matching
 
-Everything is an ordinary conda package. There is no `conda model` logic in the solve at all — it's
-the stock libmamba solver reading normal metadata.
+Everything is an ordinary conda package. The solve has no `conda model` logic. It uses the stock
+libmamba solver reading normal metadata.
 
 - **Model packages** (`qwen2.5-0.5b`, `qwen2.5-7b`, …) are bare-named; the weight `format`/`quant`
-  are build-string variants (`{format}_{quant}_{hash}_{build_number}`) selected by MatchSpec. They carry no weights
-  — just a small pointer file (see below) and `depends` edges to a compatible engine.
+  are build-string variants (`{format}_{quant}_{hash}_{build_number}`) selected by MatchSpec. They carry
+  a small pointer file (see below) and `depends` edges to a compatible engine, without weights.
 - **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `airllm-engine`,
   `whispercpp-engine`, `onnx-engine`) depend on the real runtime (`llama.cpp`, `vllm`, `airllm`, …)
   and declare their hardware needs.
@@ -44,9 +50,11 @@ refused before install. Native conda has no *memory* virtual package, so the plu
 `__gpu_mem` reports addressable VRAM (NVML on NVIDIA, Metal's `recommendedMaxWorkingSetSize` on Apple
 Silicon) as a solvable fact.
 
-Be honest about `__gpu_mem`: it's a coarse floor, not a fit model. Real headroom depends on quant,
+`__gpu_mem` is a coarse floor rather than a fit model. Real headroom depends on quant,
 context length, and KV-cache size, none of which a single `>=N` captures. It reliably catches the
-gross mismatch ("40 GB-class stack on an 8 GB card"); it is not a right-sizing tool.
+gross mismatch ("40 GB-class stack on an 8 GB card") when capacity is reported
+and the check completes successfully. It is not a right-sizing tool. An absent
+report or an internal compatibility-check failure does not block installation.
 
 For AirLLM builds, `__gpu_mem` means something different: a **per-layer** floor. AirLLM streams
 one decoder layer at a time from disk, so `llama-3.3-70b[build=safetensors_*]` declares
@@ -60,19 +68,18 @@ summary; `--verbose` or `CONDA_MODEL_VERBOSE=1` shows AirLLM's raw per-token pro
 
 ### You pick the engine; the solver only refuses
 
-The tempting move is to let conda auto-select an engine per host (laptop → llama.cpp, GPU box →
-vLLM). That was built and then **removed**, because it's unsound: llama.cpp runs on GPUs too, so on
-capable hardware *both* builds are satisfiable and the solver's tiebreak is arbitrary — it would
-silently override an engine you chose deliberately.
+Letting conda auto-select an engine per host (laptop → llama.cpp, GPU box → vLLM) was built and then
+**removed**. llama.cpp also runs on GPUs, so on capable hardware *both* builds are satisfiable and the
+solver's tiebreak is arbitrary. It could silently override a deliberately chosen engine.
 
-So format/engine is **chosen explicitly by the user** — a build-string variant selected by MatchSpec
+Format/engine is **chosen explicitly by the user** through a build-string variant selected by MatchSpec
 (`[build=gguf_*]` → llama.cpp, `[build=gptq_*]` → vLLM, `[build=mlx_*]` → MLX,
 `[build=safetensors_*]` → AirLLM, `[build=onnx_*]` → ONNX). Build numbers prefer `gguf_q4km_*` on
 every subdir; MLX, GPTQ, and safetensors are explicit-only. The
 pinned llama.cpp 0.3.0.10760 is included in `current_repodata.json`. Hardware virtual
 packages do exactly one job:
-**refuse** a pick the machine can't run. They never *choose*. You get the engine you asked for, or a
-clear refusal, never a silent substitution.
+**refuse** a pick the machine cannot run. They never *choose*. You get the requested engine or a clear
+refusal, without a silent substitution.
 
 ## 2. The pointer file
 
@@ -102,15 +109,15 @@ $ cat $CONDA_PREFIX/share/conda-model/qwen2.5-0.5b/conda-model.json
 }
 ```
 
-Two things about that pointer are what make "same lockfile → same weights" hold:
+Two pointer properties make "same lockfile → same weights" hold:
 
 - **`source_revision` is an immutable commit**, never a mutable branch. The default tag can advance
   upstream without changing what this package fetches.
 - **Every file carries a `source_sha256`.** The fetch streams the bytes, hashes them, and discards
-  the download on any mismatch — nothing unverified is ever linked into the env. Multi-file models
+  the download on any mismatch. Nothing unverified is linked into the env. Multi-file models
   (MLX, GPTQ, vision) pin *every* file this way, weights and tokenizer/config alike.
 
-The package ships the pointer as ordinary content; the weights are **not** in the package. They
+The package ships the pointer as ordinary content. The weights are **not** in the package. They
 materialize lazily on first use (or eagerly with `fetch`), stream into a content-addressed cache
 shared across environments, and hardlink into the env. Uninstall removes the pointer; the automatic
 GC reclaims cache blobs no environment references anymore.
@@ -227,13 +234,13 @@ It loads in `base`, so it needs no `conda activate`. The verbs:
 | `run`   | one-shot inference                                          |
 | `chat`  | interactive REPL (text-generation engines)                  |
 | `serve` | foreground OpenAI-compatible HTTP endpoint (text-gen only)  |
-| `list`  | installed model names (which differ from package names)     |
+| `list`  | installed model names (the bare package names)               |
 | `info`  | pretty-print the pointer                                    |
 | `fetch` | prefetch + verify weights now (all installed, or named)     |
 | `search`| discover installable models in the configured channels     |
 
 `serve` is deliberately text-generation only. Supported speech and vision tasks are runnable through
-`run` and return an honest "no serve path" message rather than a fake endpoint.
+`run` and return a "no serve path" message.
 
 The supported command matrix is explicit:
 
@@ -251,9 +258,8 @@ The supported command matrix is explicit:
 Embedding and ONNX packages are solve-only in this POC. An unlisted task and engine pair is refused
 without materializing weights or selecting a replacement engine.
 
-**None of this is required to use a model.** `doc-summarizer` reads the same pointer and calls
-`llama-run` by absolute path on **stock conda, with no plugin** — the run verb is a convenience for
-running by name, not a dependency of the design.
+`doc-summarizer` reads the same pointer and calls the runtime's llama.cpp dispatcher on **stock conda, with
+no plugin**. The run verb is a convenience for running by name, not a dependency of the design.
 
 ## Where the code lives, and the plugin/runtime split
 

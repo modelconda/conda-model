@@ -1,7 +1,7 @@
 # Running under pixi and mamba (no plugin)
 
-The same packages install under [pixi](https://pixi.sh) — and under mamba — with no conda plugin.
-That matters because it proves the design is a *packaging convention*, not a conda feature:
+The same packages install under [pixi](https://pixi.sh) and mamba with no conda plugin.
+That shows the design is a *packaging convention* rather than a conda feature:
 resolution, install, and the weights handoff are all ordinary package mechanics. The `cm` command
 that drives them comes from the manager-neutral `conda-model-runtime` package, so it runs under any
 of conda, mamba, or pixi. This page uses pixi as the worked example.
@@ -11,7 +11,7 @@ of conda, mamba, or pixi. This page uses pixi as the worked example.
 Two mechanisms were originally conda-only. Both were reworked so a plain `pixi add` succeeds:
 
 - **The VRAM floor moved from `depends` to `constrains`.** A floor against an *absent* virtual
-  package (`__gpu_mem`) is vacuously satisfied — so it's a no-op under pixi, while still enforced
+  package (`__gpu_mem`) is vacuously satisfied, so it is a no-op under pixi while still enforced
   under conda plus the plugin. Conda-libmamba-solver 26.7 and newer enforce it natively when the
   plugin reports `__gpu_mem`. Earlier solver releases and the classic solver use the plugin's
   post-solve compatibility check.
@@ -39,12 +39,12 @@ pixi run model chat qwen2.5-0.5b                     # interactive REPL
 pixi run model serve qwen2.5-0.5b --port 8080        # OpenAI-compatible endpoint
 ```
 
-The `cm` CLI supports `run`, `chat`, `serve`, `fetch`, and `gc`. It omits `list`/`info`/`search`
-— discovery and introspection stay where pixi already does them (see below).
+The `cm` CLI supports `run`, `chat`, `serve`, `fetch`, and `gc`. It omits `list`/`info`/`search`.
+Discovery and introspection stay with pixi (see below).
 
 ## Prefetch in CI with `fetch`
 
-`run`/`chat`/`serve` fetch weights lazily on first use, which is wrong for CI: it puts a multi-GB
+`run`/`chat`/`serve` fetch weights lazily on first use, which is unsuitable for CI because it puts a multi-GB
 download on the critical path of the first request and hides a broken/offline fetch until then.
 `fetch` downloads and verifies weights **now**, as an explicit, cacheable step:
 
@@ -53,19 +53,19 @@ pixi run model fetch                    # prefetch every installed model
 pixi run model fetch qwen2.5-0.5b       # or name specific ones
 ```
 
-It reuses the same check-first materialization, so it's a no-op once weights are present, and it
-**exits non-zero if any fetch fails** — so a CI stage fails loudly instead of deferring the failure
+It reuses the same check-first materialization, so it is a no-op once weights are present, and it
+**exits non-zero if any fetch fails**. A CI stage then fails instead of deferring the failure
 to run time. Point the cache somewhere CI persists between runs with `CONDA_MODEL_CACHE`.
 
 ## Discovery is pixi-native
 
-There is intentionally no `cm search` — use pixi's own `pixi search`, with
+There is intentionally no `cm search`. Use pixi's own `pixi search`, with
 two gotchas:
 
 - **Quote the wildcard** (`pixi search 'qwen*'`), or your shell (zsh) tries to glob `qwen*` against
   local files and aborts before pixi runs.
 - **pixi matches exact names**, so the `*` is required for a broad search (bare `qwen` errors with
-  "please use a wildcard"). `pixi search qwen2.5-0.5b` (exact name) lists every build — i.e.
+  "please use a wildcard"). `pixi search qwen2.5-0.5b` (exact name) lists every build, meaning
   every quant.
 
 Run it inside the workspace (or pass `-c ./channel`) so the local channel is in scope.
