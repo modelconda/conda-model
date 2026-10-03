@@ -119,7 +119,7 @@ def conda_subcommands() -> Iterable[CondaSubcommand]:
 
     yield CondaSubcommand(
         name="model",
-        summary="Discover, run, and inspect conda-model models (search/run/chat/serve/list/info)",
+        summary="Discover, run, and inspect conda-model models (search/run/decide/chat/serve/list/info)",
         action=execute,
         configure_parser=configure_parser,
     )

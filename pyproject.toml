@@ -37,6 +37,7 @@ nvidia-ml-py = "*"
 conda-model-runtime = { path = "runtime", editable = true }
 conda-model-plugin = { path = "plugin", editable = true }
 conda-model-airllm = { path = "engines/airllm", editable = true }
+conda-model-laya = { path = "engines/laya", editable = true }
 doc-summarizer = { path = "apps/doc-summarizer", editable = true }
 report-writer = { path = "apps/report-writer", editable = true }
 

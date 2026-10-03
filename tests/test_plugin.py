@@ -235,7 +235,7 @@ def test_runtime_help_is_a_successful_console_command(capsys):
     output = capsys.readouterr().out
     assert "usage: cm" in output
     assert "usage: conda-model" not in output
-    for verb in ("fetch", "run", "chat", "serve", "gc"):
+    for verb in ("fetch", "run", "decide", "chat", "serve", "gc"):
         assert f"cm {verb}" in output
 
 
@@ -256,6 +256,7 @@ def test_runtime_usage_errors_name_cm(capsys):
         (["run"], "usage: cm run"),
         (["chat"], "usage: cm chat"),
         (["serve"], "usage: cm serve"),
+        (["decide"], "usage: cm decide"),
     ):
         assert cli.main(argv) == 2
         error = capsys.readouterr().err

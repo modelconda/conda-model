@@ -12,6 +12,7 @@ packaged applications.
 | Inspect a pointer | `conda model info -p ./demos/.env/model qwen2.5-0.5b` | Read the installed `conda-model.json` |
 | Fetch and verify weights | `conda model fetch -p ./demos/.env/model qwen2.5-0.5b` | `cm fetch qwen2.5-0.5b` |
 | Run one prompt | `conda model run -p ./demos/.env/model qwen2.5-0.5b "Hello"` | `cm run qwen2.5-0.5b "Hello"` |
+| Ask a decision model | `conda model decide -p ./demos/.env/model laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` | `cm decide laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` |
 
 Installation must use the project's own channel and exactly one approved runtime
 ecosystem. The shortened install command in this table is a syntax reference,
