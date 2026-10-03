@@ -26,7 +26,7 @@ channels = ["https://repo.anaconda.com/pkgs/main"]
 platforms = ["linux-64", "osx-arm64", "win-64"]
 
 [tool.pixi.workspace.conda-pypi-map]
-"https://repo.anaconda.com/pkgs/main" = { mapping = { nvidia-ml-py = "nvidia-ml-py" } }
+"https://repo.anaconda.com/pkgs/main" = { mapping = { nvidia-ml-py = "nvidia-ml-py", backports-zstd = "backports.zstd", jinja2 = "jinja2", markupsafe = "markupsafe", packaging = "packaging", platformdirs = "platformdirs" } }
 
 [tool.pixi.dependencies]
 python = ">=3.10"
@@ -46,9 +46,9 @@ ruff = ">=0.9"
 
 [tool.pixi.feature.dev.tasks]
 test = { cmd = "pytest", description = "Run focused tests" }
-lint = { cmd = "ruff check apps/doc-summarizer apps/report-writer runtime plugin engines tests scripts/build_recipes.py scripts/make_hf_pointer.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Check Python source" }
+lint = { cmd = "ruff check apps/doc-summarizer apps/report-writer runtime plugin engines tests docs/conf.py scripts/check_private_pages.py scripts/build_recipes.py scripts/make_hf_pointer.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Check Python source" }
 format = { cmd = "ruff format apps/doc-summarizer apps/report-writer runtime plugin engines tests scripts/build_recipes.py scripts/make_hf_pointer.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Format Python source" }
-format-check = { cmd = "ruff format --check apps/doc-summarizer apps/report-writer runtime plugin engines tests scripts/build_recipes.py scripts/make_hf_pointer.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Check Python formatting" }
+format-check = { cmd = "ruff format --check apps/doc-summarizer apps/report-writer runtime plugin engines tests docs/conf.py scripts/check_private_pages.py scripts/build_recipes.py scripts/make_hf_pointer.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Check Python formatting" }
 check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
 
 [tool.pixi.feature.compat310.dependencies]
@@ -72,8 +72,44 @@ test-channel = { cmd = "python scripts/test_recipes.py", depends-on = ["build-ch
 test-forge-channel = { cmd = "python scripts/test_recipes.py --ecosystem forge", depends-on = ["build-forge-channel"], description = "Test conda-forge recipe-built packages" }
 test-offline-channel = { cmd = "python scripts/test_recipes.py --include-model-weights", depends-on = ["build-offline-channel"], description = "Test the packaged Qwen weight lifecycle" }
 
+[tool.pixi.feature.docs.dependencies]
+python = "3.13.*"
+nodejs = "24.*"
+
+# Documentation tooling only, not dependencies of either model channel.
+[tool.pixi.feature.docs.pypi-dependencies]
+sphinx = ">=7,<10"
+sphinx-design = ">=0.6,<0.8"
+shibuya = ">=2025.12.13,<2027"
+sphinxcontrib-mermaid = ">=2,<3"
+sphinx-copybutton = ">=0.5,<0.6"
+myst-parser = ">=3,<6"
+
+[tool.pixi.feature.docs.tasks]
+docs = { cmd = "sphinx-build -W --keep-going -n -b dirhtml docs docs/_build/dirhtml", depends-on = ["docs-assets"], description = "Build documentation" }
+docs-assets = { cmd = "npm ci --prefix docs --ignore-scripts --no-audit --no-fund && python -c \"import shutil; shutil.copytree('docs/node_modules/mermaid/dist', 'docs/_static/mermaid', dirs_exist_ok=True)\"", description = "Install locked local Mermaid assets" }
+
+[tool.pixi.feature.workspace.dependencies]
+python = "3.13.*"
+conda = ">=26.3"
+conda-lockfiles = ">=0.2.2"
+conda-spawn = ">=0.2"
+
+# Optional project tooling, never installed into the model runtime.
+[tool.pixi.feature.workspace.pypi-dependencies]
+conda-workspaces = "==0.11.0"
+conda-model-plugin = { path = "plugin", editable = true }
+conda-model-runtime = { path = "runtime", editable = true }
+
+[tool.pixi.feature.workspace.tasks]
+demo-prepare = { cmd = "bash demos/demo.sh prepare", description = "Prepare isolated application and workspace demos" }
+demo-check = { cmd = "bash demos/demo.sh check", description = "Check the prepared demo workflows" }
+demos = { cmd = "vhs demos/application.tape && vhs demos/workspace.tape", depends-on = ["demo-prepare"], description = "Prepare and record demos with native VHS" }
+
 [tool.pixi.environments]
 dev = { features = ["dev"] }
 compat310 = { features = ["dev", "compat310"] }
 compat314 = { features = ["dev", "compat314"] }
 package = { features = ["package"], no-default-feature = true }
+docs = { features = ["docs"], no-default-feature = true }
+workspace = { features = ["workspace"], no-default-feature = true, platforms = ["osx-arm64"] }

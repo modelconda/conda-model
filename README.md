@@ -37,6 +37,12 @@ an Anaconda-hosted **`anaconda-models`** channel where Anaconda hosts the weight
 
 ## Quickstart
 
+The [project documentation](docs/index.md) provides a
+[first-application tutorial](docs/tutorials/first-application.md), task-focused
+guides, reference, and explanation. Build it locally with
+`pixi run --locked --environment docs docs`. Private GitHub Pages hosting requires
+the [repository setup](docs/how-to/documentation.md#private-github-pages).
+
 Build the checked-in recipes once (writes `./channel` and installs nothing):
 
 ```bash
