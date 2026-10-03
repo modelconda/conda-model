@@ -134,9 +134,10 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         add_parser_prefix,
         add_parser_solver,
     )
+    from conda_model_runtime import decision
 
     sub = parser.add_subparsers(
-        dest="cmd", metavar="{search,install,fetch,run,chat,serve,list,info}"
+        dest="cmd", metavar="{search,install,fetch,run,decide,chat,serve,list,info}"
     )
 
     def _add_target(p: argparse.ArgumentParser) -> None:
@@ -192,14 +193,14 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         dest="format",
         default=None,
         metavar="FORMAT",
-        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml, safetensors)",
+        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml, safetensors, laya)",
     )
     p_install.add_argument(
         "--engine",
         dest="engine",
         default=None,
         metavar="ENGINE",
-        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp, airllm)",
+        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp, airllm, laya)",
     )
     p_install.add_argument(
         "--quant",
@@ -252,8 +253,30 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_run.add_argument(
         "prompt",
         nargs="*",
-        help="prompt text for text-generation, or the prompt that accompanies "
-        "--image for a vision model",
+        help="prompt text for text-generation, the prompt that accompanies "
+        "--image for a vision model, or the state for a decision model",
+    )
+    # A decision model's `run` takes the same question flags as `decide`.
+    decision.add_arguments(p_run)
+
+    p_decide = sub.add_parser(
+        "decide",
+        help="ask an installed decision model typed questions about a state (one forward pass)",
+        epilog='Example: `conda model decide laya-en-421m "I was charged twice" '
+        "--choice department=billing,technical,shipping`. The state may be text, @file, or - "
+        "for stdin; text that parses as a JSON object/array is sent as that structure.",
+    )
+    _add_target(p_decide)
+    p_decide.add_argument("model", help="model name (see `conda model list`)")
+    p_decide.add_argument(
+        "state", nargs="*", help="the state: text (words are joined), @file, or -"
+    )
+    decision.add_arguments(p_decide)
+    p_decide.add_argument(
+        "--verbose",
+        dest="model_verbose",
+        action="store_true",
+        help="show the engine's raw output instead of the one-line progress summary",
     )
 
     p_chat = sub.add_parser(
@@ -267,7 +290,8 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
 
     p_serve = sub.add_parser(
         "serve",
-        help="serve an installed model over an OpenAI-compatible HTTP endpoint",
+        help="serve an installed model over HTTP (OpenAI-compatible for text "
+        "generation, /v1/systemone for decision models)",
         epilog="Anything after a `--` is passed verbatim to the engine's server "
         "binary (e.g. `conda model serve qwen2.5-0.5b -- -c 8192 --parallel 4`).",
     )
@@ -284,7 +308,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_serve.add_argument(
         "--api-key",
         default=None,
-        help="require this API key (llama.cpp only; MLX's server has no auth flag)",
+        help="require this API key (llama.cpp, vLLM, Laya; MLX's server has no auth flag)",
     )
 
     p_fetch = sub.add_parser(
@@ -408,6 +432,7 @@ def _cmd_info(prefix: str, model: str) -> int:
         ("format", " ".join(x for x in (ptr.get("format"), ptr.get("quant")) if x)),
         ("engine", ptr.get("engine")),
         ("task", ptr.get("task", "text-generation")),
+        ("interface", ptr.get("interface")),
         ("weights_path", _resolved_weights(ptr)),
         ("weights", _weights_status(ptr)),
         ("source_url", primary.get("source_url")),
@@ -471,6 +496,7 @@ def _cmd_run(
     image: str | None = None,
     audio: str | None = None,
     extra: list[str] | None = None,
+    args: argparse.Namespace | None = None,
 ) -> int:
     """ONE-SHOT run. Always needs input; the KIND of input is fixed by the model's task:
     text-generation -> prompt text; image-text-to-text -> --image (+ optional prompt); speech-to-text
@@ -498,16 +524,24 @@ def _cmd_run(
         _err(
             "  Running is wired for: text-generation (llama.cpp GGUF all platforms, MLX on Apple,"
         )
+        _err("  vLLM on a CUDA box, AirLLM safetensors), speech-to-text (whisper.cpp),")
+        _err("  image-text-to-text (llama.cpp vision), and decision (laya-engine).")
         _err(
-            "  vLLM on a CUDA box, AirLLM safetensors), speech-to-text (whisper.cpp), and"
-        )
-        _err("  image-text-to-text (llama.cpp")
-        _err(
-            "  vision). onnx installs and gates on hardware but ships no run path here; the pointer's"
+            "  onnx installs and gates on hardware but ships no run path here; the pointer's"
         )
         _err("  engine/task fields mean adding one later is a localized change.")
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
+
+    # A decision model's input is a state plus typed questions, not a prompt: same flags as `decide`.
+    if task == "decision":
+        if args is None:
+            _err(
+                f"conda model run: '{model}' is a decision model -- it takes typed questions."
+            )
+            _err(f'  usage:  conda model decide {model} "state" --choice ID=a,b,c')
+            return 2
+        return _cmd_decide(prefix, model, args, text, extra)
 
     # Validate the task-appropriate input BEFORE the weights check so the usage guidance (what kind of
     # input this model wants, and that chat exists) is what the user sees first.
@@ -549,6 +583,57 @@ def _cmd_run(
     return handler(prefix, weights, text, extra)
 
 
+def _cmd_decide(
+    prefix: str,
+    model: str,
+    args: argparse.Namespace,
+    state: str,
+    extra: list[str] | None = None,
+) -> int:
+    """ONE decision: ask a decision model the flag-defined questions about ``state``.
+
+    Same order as `run`: resolve the handler, validate the request (no download for a typo), then
+    materialize the weights and hand off."""
+    from conda_model_runtime import decision
+    from conda_model_runtime.exceptions import DecisionRequestError
+
+    ptr = _resolve_model(model, _load_pointers(prefix))
+    if ptr is None:
+        return 1
+    task = ptr.get("task", "text-generation")
+    engine = ptr.get("engine", "")
+    if task != decision.TASK:
+        _err(f"conda model decide: '{model}' is a {task} model, not a decision model.")
+        _err(f'  usage:  conda model run {model} "your prompt"')
+        return 2
+    handler = _run_handler_for(ptr)
+    if handler is None:
+        _err(
+            f"conda model: '{model}' (decision on '{engine}') is solve/gate-only in this POC."
+        )
+        _err("  Decisions are wired for laya-engine.")
+        return 1
+    try:
+        request = decision.request_from_args(args, state)
+    except DecisionRequestError as exc:
+        _err(f"conda model decide: {exc}")
+        _err(
+            f'  usage:  conda model decide {model} "state"|@file|- --choice ID=a,b,c '
+            "(see `conda model decide --help`)"
+        )
+        return 2
+
+    weights = _ensure_weights(ptr)  # lazy, check-first materialization on first use
+    if not weights:
+        if weights is not None:
+            _err(f"conda model: model '{model}' declares no runnable weights")
+        return 1
+    as_json = bool(
+        getattr(args, "decision_json", False) or getattr(args, "json", False) is True
+    )
+    return handler(prefix, weights, request, extra or [], as_json=as_json)
+
+
 def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
     """INTERACTIVE chat REPL. Only text-generation engines with a native REPL (llama.cpp, MLX) have
     one; vLLM and the non-text tasks (ASR, vision) get an honest redirect to `run`/`serve` instead of
@@ -562,6 +647,13 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
 
     engine = ptr.get("engine", "")
     task = ptr.get("task", "text-generation")
+    if task == "decision":
+        _err(
+            f"conda model chat: '{model}' is a decision model -- there's no chat mode."
+        )
+        _err(f'  one-shot:  conda model decide {model} "state" --choice ID=a,b,c')
+        _err(f"  endpoint:  conda model serve  {model}     (POST /v1/systemone)")
+        return 2
     if task != "text-generation":
         kind = "speech-to-text" if task == "speech-to-text" else "vision"
         flag = "--audio" if task == "speech-to-text" else "--image"
@@ -620,8 +712,9 @@ def _cmd_serve(
             f"conda model: '{model}' ({task} on '{engine}') has no serve path in this POC."
         )
         _err(
-            "  Serving is text-generation only and is wired for llama.cpp, MLX, and vLLM."
+            "  Serving is wired for text-generation (llama.cpp, MLX, vLLM; OpenAI-compatible)"
         )
+        _err("  and decision (laya-engine; /v1/systemone).")
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
@@ -651,7 +744,7 @@ def _split_passthrough() -> list[str]:
 def execute(args: argparse.Namespace) -> int:
     if not getattr(args, "cmd", None):
         _err(
-            "usage: conda model {search,install,fetch,run,chat,serve,list,info} ...  "
+            "usage: conda model {search,install,fetch,run,decide,chat,serve,list,info} ...  "
             "(try `conda model search`)"
         )
         return 2
@@ -688,7 +781,16 @@ def execute(args: argparse.Namespace) -> int:
             image=args.image,
             audio=args.audio,
             extra=extra,
+            args=args,
         )
+    if args.cmd == "decide":
+        if getattr(args, "model_verbose", False):
+            os.environ[dispatch.VERBOSE_ENV] = "1"
+        extra = _split_passthrough()
+        words = list(args.state or [])
+        if extra:
+            words = words[: len(words) - len(extra)]
+        return _cmd_decide(prefix, args.model, args, " ".join(words), extra)
     if args.cmd == "chat":
         return _cmd_chat(prefix, args.model, extra=_split_passthrough())
     if args.cmd == "serve":

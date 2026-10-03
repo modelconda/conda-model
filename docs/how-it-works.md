@@ -22,7 +22,8 @@ libmamba solver reading normal metadata.
   are build-string variants (`{format}_{quant}_{hash}_{build_number}`) selected by MatchSpec. They carry
   a small pointer file (see below) and `depends` edges to a compatible engine, without weights.
 - **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `airllm-engine`,
-  `whispercpp-engine`, `onnx-engine`) depend on the real runtime (`llama.cpp`, `vllm`, `airllm`, …)
+  `whispercpp-engine`, `onnx-engine`, and the interim `laya-engine`) depend on the real runtime
+  (`llama.cpp`, `vllm`, `airllm`, `laya`, …)
   and declare their hardware needs.
 - **Tool packages** (`doc-summarizer`) list a model in their own `run` dependencies.
 
@@ -30,7 +31,8 @@ Two kinds of constraint make the match trustworthy:
 
 **Format → engine.** Each model build depends on an engine that can load its format. GGUF
 builds require `llamacpp-engine`, GPTQ builds require `vllm-engine`, MLX builds require
-`mlx-engine`, and unquantized `safetensors` builds require `airllm-engine`. These dependencies do
+`mlx-engine`, unquantized `safetensors` builds require `airllm-engine`, and `laya` decision
+checkpoints require `laya-engine`. These dependencies do
 not exclude an unrelated model using another engine.
 
 Different-format models can share an environment when their runtime dependencies are compatible.
@@ -132,6 +134,16 @@ For remotely fetched files, `source_revision` is an immutable 40-character commi
 HTTPS, `size_bytes` is a positive integer, and `filename` is one relative path component. Every file
 requires a lowercase SHA-256 digest.
 
+Two optional fields are read only by engine adapters, never by materialization:
+
+- **`layout`** maps a declared `filename` to a relative POSIX subpath of one or two components
+  (`{"config.json": "encoder/config.json"}`). Weights are still materialized flat; an adapter whose
+  engine loads a nested tree builds that tree from the map (see the decision task below). The
+  runtime validates every value with the same path-component rules as `filename`, and refuses two
+  files on one path or a file path reused as a directory.
+- **`interface`** names the request/response contract a model's `serve` speaks, e.g.
+  `"systemone/v1"`. It is informational.
+
 A single-file model sets `weights_subpath` to its declared filename. Multi-file directory models and
 solve-only pointers use an empty value. Solve-only pointers also use `files: []`. Readers reject an
 unsupported schema or invalid path before starting network activity or writing model data.
@@ -232,15 +244,17 @@ It loads in `base`, so it needs no `conda activate`. The verbs:
 | verb    | does                                                        |
 |---------|-------------------------------------------------------------|
 | `run`   | one-shot inference                                          |
+| `decide`| one decision: a state plus typed questions (decision models)|
 | `chat`  | interactive REPL (text-generation engines)                  |
-| `serve` | foreground OpenAI-compatible HTTP endpoint (text-gen only)  |
+| `serve` | foreground HTTP endpoint: OpenAI-compatible for text-gen, `/v1/systemone` for decision |
 | `list`  | installed model names (the bare package names)               |
 | `info`  | pretty-print the pointer                                    |
 | `fetch` | prefetch + verify weights now (all installed, or named)     |
 | `search`| discover installable models in the configured channels     |
 
-`serve` is deliberately text-generation only. Supported speech and vision tasks are runnable through
-`run` and return a "no serve path" message.
+`serve` speaks the protocol of the engine's own server: OpenAI-compatible for text generation, the
+`/v1/systemone` contract for decision models. Supported speech and vision tasks are
+runnable through `run` and return a "no serve path" message.
 
 The supported command matrix is explicit:
 
@@ -250,10 +264,13 @@ The supported command matrix is explicit:
 | text-generation        | `mlx-engine`            | yes   | yes    | yes     |
 | text-generation        | `vllm-engine`           | yes   | no     | yes     |
 | text-generation        | `airllm-engine`         | yes   | no     | no      |
+| decision               | `laya-engine` (interim) | yes¹  | no     | yes     |
 | speech-to-text         | `whispercpp-engine`     | yes   | no     | no      |
 | image-text-to-text     | `llamacpp-engine`       | yes   | no     | no      |
 | embedding              | `llamacpp-engine`       | no    | no     | no      |
 | text-generation        | `onnx-engine`           | no    | no     | no      |
+
+¹ `run` on a decision model takes the same arguments as `decide`.
 
 Embedding and ONNX packages are solve-only in this POC. An unlisted task and engine pair is refused
 without materializing weights or selecting a replacement engine.
@@ -261,12 +278,59 @@ without materializing weights or selecting a replacement engine.
 `doc-summarizer` reads the same pointer and calls the runtime's llama.cpp dispatcher on **stock conda, with
 no plugin**. The run verb is a convenience for running by name, not a dependency of the design.
 
+### The decision task (Laya)
+
+A decision model reads a *state* (text, or a JSON object/array) and answers typed questions in one
+forward pass: `choice` (which option), `score` (where on ordered levels), and `noul` (is this
+statement true). Every answer is a calibrated probability distribution; nothing is generated.
+
+```console
+$ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
+    --choice department=billing,technical,shipping --noul "refund=The customer wants a refund."
+✓ laya-en-421m  2 questions answered in 6s
+QUESTION    ANSWER   CONFIDENCE  PROBABILITIES
+department  billing  0.98        billing=0.98 shipping=0.01 technical=0.00
+refund      true     0.81        true=0.81 false=0.19
+```
+
+The state may also be `@file` or `-` (stdin). `--score ID=low,mid,high` asks for a level,
+`--ask ID="…"` sets a question's instructions (default: its ID), `--questions FILE` supplies a full
+systemone `questions` object, and `--json` prints the raw response. `cm decide` takes the same
+arguments.
+
+The hand-off keeps the contract in the runtime and the engine code out of it:
+
+1. `conda_model_runtime.decision` builds and validates the request (per type: 1–255 choice options,
+   at least two score levels, optional `true`/`false` noul criteria) **before** the weights are
+   materialized, so a typo costs no download.
+2. `dispatch._run_laya` runs `conda-model-laya decide <prefix> <weights>` with the request as JSON
+   on stdin. The adapter (installed by `laya-engine`) answers with the response as JSON on stdout
+   and draws its status line on stderr.
+3. The runtime checks that every question is answered with its type's fields, then prints the
+   table (or the JSON).
+
+Laya loads a checkpoint *directory* (`model.safetensors`, `rl_agent_config.json`, `tokenizer/`,
+`encoder/`) and silently downloads a base encoder from the Hub when part of it is missing. The
+weights are materialized flat, so the adapter builds the tree from the pointer's `layout` in a
+private temp dir (`conda-model-laya-*`) by symlinking each verified file (hardlinks on Windows
+without the symlink privilege; it never copies). It runs Laya with `HF_HUB_OFFLINE=1`, and removes
+the tree when it exits, including on SIGINT/SIGTERM. A tree left by a crash is deleted on a later
+start once it is a day old, unless its owner still holds the tree's lock. On Windows such a tree
+pins the cache blobs it hardlinks until then.
+
+`conda model serve laya-en-421m` runs laya's own FastAPI app (`POST /v1/systemone`,
+`POST /v1/systemone/batch`, `GET /health`; `--api-key` enables bearer auth) on that tree. Laya's
+router can route a request to its `multilingual` or `typed-decisions` checkpoints, which this
+package does not ship, so the adapter pins every request to the installed English checkpoint and
+answers any other `model` or `task` with HTTP 422.
+
 ## Where the code lives, and the plugin/runtime split
 
 The dispatch logic lives in a conda-free package, `conda-model-runtime`
 (`runtime/conda_model_runtime/`), so it can't drift between conda and pixi:
 
 - `dispatch.py` — the single source of truth for engine → argv hand-off.
+- `decision.py` — the decision request/response contract and its shared CLI arguments.
 - `ensure.py` — lazy, idempotent weight materialization (check-first).
 - `fetch.py` — streaming download + sha256 verify + atomic move.
 - `paths.py` — resolves the shared cache and env-local weight paths, and names the files in a
@@ -277,7 +341,9 @@ The dispatch logic lives in a conda-free package, `conda-model-runtime`
 The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate
 package that only AirLLM environments install: `layer_shards.py` produces the derived split,
 `driver.py` loads and generates with AirLLM, and `cli.py` is the `conda-model-airllm run` script
-the runtime hands off to.
+the runtime hands off to. The Laya adapter, `conda-model-laya` (`engines/laya/conda_model_laya/`),
+follows the same layout: `layout.py` builds the temp checkpoint tree, `driver.py` loads Laya and
+builds the pinned router, and `cli.py` is the `conda-model-laya decide|serve` script.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
 The plugin (`plugin/conda_model_plugin/`) supports conda 25.5 or newer and Python 3.10 or newer. Its

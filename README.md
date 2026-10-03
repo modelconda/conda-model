@@ -86,7 +86,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1114  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1115  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -99,7 +99,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1114
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1115
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.3.0.10760-...
 ```
@@ -124,9 +124,9 @@ still installs:
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install --dry-run -c ./channel -c defaults "llama-3.3-70b[build=gguf_*]"
 CondaModelMemoryError: refusing to install ... llama-3.3-70b needs __gpu_mem >=48 GiB
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install -c ./channel -c defaults "llama-3.3-70b[build=safetensors_*]"
-  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_108
-  airllm-engine        channel::airllm-engine-0.1.0-h1
-  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_1
+  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_109
+  airllm-engine        channel::airllm-engine-0.1.0-h2
+  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_2
   airllm               channel::airllm-4.0.0-py_0
   pytorch              pkgs/main::pytorch-...
 ```
@@ -174,6 +174,35 @@ fetch` / `cm fetch` always re-hash in full. Pass `--verbose` (`conda model run -
 --verbose …`) or set `CONDA_MODEL_VERBOSE=1` for AirLLM's raw output (its load messages and a
 progress bar per token) with no status line.
 
+##### Decisions with Laya: `conda model decide`
+
+`laya-en-421m` is a **decision** model: it reads a state and answers typed questions with calibrated
+probabilities in one forward pass, generating nothing. It runs on the interim `laya-engine` (Laya's
+reference runtime, until llama.cpp supports these checkpoints) on CPU, MPS or CUDA, on every
+platform:
+
+```console
+$ conda install --override-channels -c ./channel -c defaults laya-en-421m
+  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1100
+  laya-engine       channel::laya-engine-0.1.0-h0
+  conda-model-laya  channel::conda-model-laya-0.1.0-py_0
+  laya              channel::laya-0.3.23-py_1
+  pytorch           pkgs/main::pytorch-...
+$ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
+    --choice department=billing,technical,shipping --score urgency=low,medium,high
+✓ laya-en-421m  2 questions answered in 6s
+QUESTION    ANSWER              CONFIDENCE  PROBABILITIES
+department  billing             0.98        billing=0.98 shipping=0.01 technical=0.00
+urgency     low (score 0.60)    0.60        low=0.60 medium=0.20 high=0.20
+```
+
+Questions are `--choice ID=a,b,c`, `--score ID=low,…,high`, and `--noul ID="statement"` (true or
+false?), each repeatable. `--ask ID="…"` sets instructions, `--questions FILE` takes a full systemone
+`questions` object, and `--json` prints the raw response. The state can be text, `@file`, or `-`.
+`conda model serve laya-en-421m` exposes the same model as the `POST /v1/systemone`
+endpoint (plus `/v1/systemone/batch` and `/health`). Under pixi, `cm decide` and `cm serve` work
+the same way.
+
 ##### Optional sugar: `conda model install`
 
 `conda model install` is **pure client-side sugar** over the same packages — it translates
@@ -188,6 +217,7 @@ install` (no repodata changes, resolves to the exact builds above):
 | `conda model install qwen2.5-0.5b --engine mlx` | `qwen2.5-0.5b[build=mlx_*]` |
 | `conda model install qwen2.5-7b --engine vllm` | `qwen2.5-7b[build=gptq_*]` (refuses off a CUDA box) |
 | `conda model install llama-3.3-70b --engine airllm` | `llama-3.3-70b[build=safetensors_*]` |
+| `conda model install laya-en-421m --engine laya` | `laya-en-421m[build=laya_*]` |
 
 The vLLM/GPTQ packages require Linux x86-64, Python 3.11 or 3.12, and compatible CUDA hardware.
 NVIDIA execution remains unverified.
