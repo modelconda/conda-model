@@ -214,11 +214,12 @@ redone. Before splitting, it requires free space of 1.1 × the declared weight b
 fails with a disk-space diagnostic.
 
 The split is produced inside the environment by the `conda-model-airllm` adapter (which
-`airllm-engine` depends on); the runtime only hands off to its `conda-model-airllm run` script. One
-adapter process takes the lock, ensures the environment's reference token, and, when the split is
-missing, constructs the model (AirLLM splits, then loads) before writing `.complete`. It releases
-the lock before generating, which is safe because the environment's token keeps the split from
-being collected. The on-disk contract (`.lock`, `.ref`, `.retain`, `.complete`, the
+`airllm-engine` depends on). After reading the installed pointer, the runtime invokes the adapter
+with the target environment's Python as `python -I -m conda_model_airllm`. One adapter process takes
+the lock, ensures the environment's reference token, and, when the split is missing, constructs the
+model (AirLLM splits, then loads) before writing `.complete`. It releases the lock before generating,
+which is safe because the environment's token keeps the split from being collected. The on-disk
+contract (`.lock`, `.ref`, `.retain`, `.complete`, the
 `.airllm-ref-<key>` token) and its cleanup stay in the runtime, because `conda remove` runs cleanup
 from `base`, where the adapter is never installed.
 
@@ -303,9 +304,10 @@ The hand-off keeps the contract in the runtime and the engine code out of it:
 1. `conda_model_runtime.decision` builds and validates the request (per type: 1–255 choice options,
    at least two score levels, optional `true`/`false` noul criteria) **before** the weights are
    materialized, so a typo costs no download.
-2. `dispatch._run_laya` runs `conda-model-laya decide <prefix> <weights>` with the request as JSON
-   on stdin. The adapter (installed by `laya-engine`) answers with the response as JSON on stdout
-   and draws its status line on stderr.
+2. `dispatch._run_laya` reads the installed pointer and invokes the target environment's Python as
+   `python -I -m conda_model_laya decide <prefix> <weights>`, with the request as JSON on stdin. The
+   adapter, installed by `laya-engine`, answers with the response as JSON on stdout and draws its
+   status line on stderr.
 3. The runtime checks that every question is answered with its type's fields, then prints the
    table (or the JSON).
 
@@ -339,11 +341,12 @@ The dispatch logic lives in a conda-free package, `conda-model-runtime`
 - `gc.py` — ownership-checked cache cleanup, including derived layer shards.
 
 The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate
-package that only AirLLM environments install: `layer_shards.py` produces the derived split,
-`driver.py` loads and generates with AirLLM, and `cli.py` is the `conda-model-airllm run` script
-the runtime hands off to. The Laya adapter, `conda-model-laya` (`engines/laya/conda_model_laya/`),
-follows the same layout: `layout.py` builds the temp checkpoint tree, `driver.py` loads Laya and
-builds the pinned router, and `cli.py` is the `conda-model-laya decide|serve` script.
+package that only AirLLM environments install: `layer_shards.py` produces the derived split and
+`driver.py` loads and generates with AirLLM. The runtime reads the installed pointer and invokes its
+module with the target Python as `python -I -m conda_model_airllm`. The Laya adapter,
+`conda-model-laya` (`engines/laya/conda_model_laya/`), follows the same layout: `layout.py` builds
+the temp checkpoint tree, `driver.py` loads Laya and builds the pinned router, and the runtime
+invokes `python -I -m conda_model_laya`. Neither adapter exposes a public engine command.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
 The plugin (`plugin/conda_model_plugin/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
