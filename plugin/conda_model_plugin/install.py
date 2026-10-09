@@ -83,7 +83,7 @@ def _install_specs(
         build = None
     specs = [f"{model}[build={build}]"] if build else [model]
     if resolved_fmt:
-        specs.append(f"model-format=*={resolved_fmt}")
+        specs.append(f"model-format=*={resolved_fmt}*")
     return specs
 
 

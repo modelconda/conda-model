@@ -177,7 +177,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         help="install a model, translating --format/--engine/--quant to a build-string MatchSpec",
         epilog="Pure sugar over stock `conda install`: `conda model install qwen2.5-0.5b "
         "--format gguf --quant q8_0 -c ./channel` resolves to "
-        "`qwen2.5-0.5b[build=gguf_q80_*]` plus `model-format=*=gguf`. "
+        "`qwen2.5-0.5b[build=gguf_q80_*]` plus `model-format=*=gguf*`. "
         "--format or --engine pins the shared format. No selection flags installs the platform default. "
         "Conda channel, networking, solver, and output options are forwarded to conda install. "
         "Exactly one model is accepted. Use conda install directly for other options.",
