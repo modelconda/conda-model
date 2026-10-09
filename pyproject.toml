@@ -62,8 +62,7 @@ conda = ">=26.7"
 
 [tool.pixi.feature.package.dependencies]
 python = "3.13.*"
-conda-build = ">=26.7,<27"
-conda-index = ">=0.12,<0.13"
+conda = ">=26.7,<27"
 
 [tool.pixi.feature.package.tasks]
 build-channel = { cmd = "python scripts/build_recipes.py", description = "Build the canonical local channel" }

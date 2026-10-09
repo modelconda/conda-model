@@ -43,6 +43,13 @@ guides, reference, and explanation. Build it locally with
 `pixi run --locked --environment docs docs`. Private GitHub Pages hosting requires
 the [repository setup](docs/how-to/documentation.md#private-github-pages).
 
+Install native `rattler-build` 0.76.1 before building recipes. On this Apple
+Silicon development host, use `brew install rattler-build`. CI installs
+the pinned setup-pixi action in an isolated conda-forge tool environment. Set
+`RATTLER_BUILD=/opt/homebrew/bin/rattler-build` if an activated environment
+shadows the Homebrew executable. The builder does not affect either runtime
+ecosystem.
+
 Build the checked-in recipes once (writes `./channel` and installs nothing):
 
 ```bash
@@ -183,10 +190,10 @@ platform:
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1100
-  laya-engine       channel::laya-engine-0.1.0-h0
-  conda-model-laya  channel::conda-model-laya-0.1.0-py_0
-  laya              channel::laya-0.3.23-py_1
+  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1101
+  laya-engine       channel::laya-engine-0.1.0-h1
+  conda-model-laya  channel::conda-model-laya-0.1.0-py_1
+  laya              channel::laya-0.3.23-py_2
   pytorch           pkgs/main::pytorch-...
 $ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
     --choice department=billing,technical,shipping --score urgency=low,medium,high
@@ -402,8 +409,8 @@ packages and managing dependencies.
 ## Development
 
 The root Pixi workspace has separate development and package environments. The package environment
-contains conda-build and no editable plugin or runtime installs, so recipe tests cannot accidentally
-use source-tree packages.
+uses native `rattler-build` 0.76.1 and has no editable plugin or runtime installs, so recipe tests
+cannot use source-tree packages by accident.
 
 Create the locked development environment and run its checks with:
 

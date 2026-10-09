@@ -68,37 +68,37 @@ def child_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     ("options", "expected"),
     [
         ({}, ["example-model"]),
-        ({"fmt": "gguf"}, ["example-model[build=gguf_*]", "model-format=*=gguf"]),
+        ({"fmt": "gguf"}, ["example-model[build=gguf_*]", "model-format=*=gguf*"]),
         (
             {"fmt": "gguf", "quant": "Q4_K_M"},
-            ["example-model[build=gguf_q4km_*]", "model-format=*=gguf"],
+            ["example-model[build=gguf_q4km_*]", "model-format=*=gguf*"],
         ),
         ({"quant": "q8_0"}, ["example-model[build=*_q80_*]"]),
         (
             {"engine": "llama.cpp"},
-            ["example-model[build=gguf_*]", "model-format=*=gguf"],
+            ["example-model[build=gguf_*]", "model-format=*=gguf*"],
         ),
         (
             {"engine": "mlx-engine"},
-            ["example-model[build=mlx_*]", "model-format=*=mlx"],
+            ["example-model[build=mlx_*]", "model-format=*=mlx*"],
         ),
         (
             {"engine": "vllm"},
-            ["example-model[build=gptq_*]", "model-format=*=gptq"],
+            ["example-model[build=gptq_*]", "model-format=*=gptq*"],
         ),
         (
             {"engine": "vllm", "fmt": "gptq"},
-            ["example-model[build=gptq_*]", "model-format=*=gptq"],
+            ["example-model[build=gptq_*]", "model-format=*=gptq*"],
         ),
         (
             {"engine": "airllm"},
-            ["example-model[build=safetensors_*]", "model-format=*=safetensors"],
+            ["example-model[build=safetensors_*]", "model-format=*=safetensors*"],
         ),
         (
             {"engine": "airllm-engine", "quant": "bf16"},
             [
                 "example-model[build=safetensors_bf16_*]",
-                "model-format=*=safetensors",
+                "model-format=*=safetensors*",
             ],
         ),
     ],
@@ -155,7 +155,7 @@ def test_invalid_selection_raises_conda_argument_error(
 def test_roster_engine_aliases_select_published_formats(engine: str, fmt: str) -> None:
     assert install._install_specs("example-model", engine=engine) == [
         f"example-model[build={fmt}_*]",
-        f"model-format=*={fmt}",
+        f"model-format=*={fmt}*",
     ]
 
 
@@ -163,7 +163,7 @@ def test_roster_engine_aliases_select_published_formats(engine: str, fmt: str) -
 def test_iq2_quant_selection_uses_normalized_recipe_token(quant: str) -> None:
     assert install._install_specs("ling-mini-2.0", fmt="gguf", quant=quant) == [
         "ling-mini-2.0[build=gguf_iq2xs_*]",
-        "model-format=*=gguf",
+        "model-format=*=gguf*",
     ]
 
 
@@ -427,7 +427,7 @@ def test_format_is_normalized_through_parser(
     assert install_cli(*options) == 23
     assert child_commands[0][-2:] == [
         "example-model[build=gguf_*]",
-        "model-format=*=gguf",
+        "model-format=*=gguf*",
     ]
 
 
