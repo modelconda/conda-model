@@ -190,9 +190,9 @@ platform:
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1101
-  laya-engine       channel::laya-engine-0.1.0-h1
-  conda-model-laya  channel::conda-model-laya-0.1.0-py_1
+  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1102
+  laya-engine       channel::laya-engine-0.1.0-h2
+  conda-model-laya  channel::conda-model-laya-0.1.0-py_2
   laya              channel::laya-0.3.23-py_2
   pytorch           pkgs/main::pytorch-...
 $ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
