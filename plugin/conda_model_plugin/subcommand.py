@@ -576,11 +576,17 @@ def _cmd_run(
             _err(f"conda model: model '{model}' declares no runnable weights")
         return 1
 
-    if task == "speech-to-text":
-        return handler(prefix, weights, audio, extra)
-    if task == "image-text-to-text":
-        return handler(prefix, weights, image, text, extra)
-    return handler(prefix, weights, text, extra)
+    from conda_model_runtime.exceptions import InvalidPromptError
+
+    try:
+        if task == "speech-to-text":
+            return handler(prefix, weights, audio, extra)
+        if task == "image-text-to-text":
+            return handler(prefix, weights, image, text, extra)
+        return handler(prefix, weights, text, extra)
+    except InvalidPromptError as exc:
+        _err(f"conda model run: {exc}")
+        return 2
 
 
 def _cmd_decide(
