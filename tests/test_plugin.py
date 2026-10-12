@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import conda_model_plugin
+import pytest
 from conda.plugins.types import (
     CondaPostCommand,
     CondaPostSolve,
@@ -319,6 +320,62 @@ def test_plugin_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
     assert subcommand._cmd_fetch("/prefix", ["model"]) == 0
     assert subcommand._cmd_run("/prefix", "model", text="hi") == 0
     assert seen == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("handler", "args"),
+    [
+        (dispatch._run_llamacpp, ("/w", "a\x00b")),
+        (dispatch._run_mlx, ("/w", "a\x00b")),
+        (dispatch._run_vllm, ("/w", "a\x00b")),
+        (dispatch._run_airllm, ("/w", "a\x00b")),
+        (dispatch._run_llamacpp_mtmd, ("/w", "/img.png", "a\x00b")),
+    ],
+    ids=["llamacpp", "mlx", "vllm", "airllm", "mtmd"],
+)
+def test_prompt_with_nul_raises_typed_error_before_exec(monkeypatch, handler, args):
+    from conda_model_runtime.exceptions import InvalidPromptError
+
+    def no_exec(*a, **k):
+        raise AssertionError("must not exec an engine with a NUL in its argv")
+
+    monkeypatch.setattr(dispatch.subprocess, "run", no_exec)
+    with pytest.raises(InvalidPromptError, match="NUL byte"):
+        handler("/prefix", *args)
+
+
+def test_runtime_run_reports_invalid_prompt(monkeypatch, tmp_path, capsys):
+    from conda_model_runtime.exceptions import InvalidPromptError
+
+    ptr_path, pointer = _fetch_pointer(tmp_path)
+    monkeypatch.setattr(cli, "_load_pointer", lambda prefix, model: (ptr_path, pointer))
+    monkeypatch.setattr(cli.ensure, "ensure_weights", lambda *a, **k: "/w")
+
+    def handler(*args):
+        raise InvalidPromptError("llama.cpp")
+
+    monkeypatch.setattr(cli.dispatch, "_run_handler_for", lambda ptr: handler)
+
+    assert cli._cmd_run("/prefix", "model", "hi", []) == 2
+    assert "cm run: the prompt contains a NUL byte" in capsys.readouterr().err
+
+
+def test_plugin_run_reports_invalid_prompt(monkeypatch, tmp_path, capsys):
+    from conda_model_runtime import ensure
+    from conda_model_runtime.exceptions import InvalidPromptError
+
+    _, pointer = _fetch_pointer(tmp_path)
+    pointer.update(engine="llamacpp-engine", task="text-generation")
+    monkeypatch.setattr(subcommand, "_load_pointers", lambda prefix: {"model": pointer})
+    monkeypatch.setattr(ensure, "ensure_weights", lambda *a, **k: "/w")
+
+    def handler(*args):
+        raise InvalidPromptError("llama.cpp")
+
+    monkeypatch.setattr(subcommand, "_run_handler_for", lambda ptr: handler)
+
+    assert subcommand._cmd_run("/prefix", "model", text="hi") == 2
+    assert "conda model run: the prompt contains a NUL byte" in capsys.readouterr().err
 
 
 def test_runtime_dispatches_supported_verbs(monkeypatch):
