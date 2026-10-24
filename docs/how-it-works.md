@@ -42,9 +42,11 @@ that mutex. A direct build selection such as `qwen2.5-7b[build=gptq_*]` selects 
 representation without adding the mutex.
 
 The pointer's `task` selects the runtime operation after installation. GGUF text and vision models
-use llama.cpp, while the Whisper `ggml` model uses whisper.cpp. Current defaults builds of
-whisper.cpp conflict with llama.cpp, so those engines require separate environments even without
-the format mutex.
+use llama.cpp, while the Whisper `ggml` model uses whisper.cpp. On the main channel,
+whisper.cpp 1.9.5 links the same shared `libllama` as llama.cpp 0.6.0, so Whisper and llama.cpp
+models can share an environment. conda-forge's whisper.cpp (1.9.3) still vendors ggml and
+constrains llama.cpp away, so on the forge channel those engines require separate environments,
+even without the format mutex.
 
 **Hardware → virtual packages (`__cuda`, `__gpu_mem`).** conda already introspects hardware as
 virtual packages. A CUDA-only engine depends on `__cuda`, so on a box without an NVIDIA GPU it's
@@ -78,7 +80,7 @@ Format/engine is **chosen explicitly by the user** through a build-string varian
 (`[build=gguf_*]` → llama.cpp, `[build=gptq_*]` → vLLM, `[build=mlx_*]` → MLX,
 `[build=safetensors_*]` → AirLLM, `[build=onnx_*]` → ONNX). Build numbers prefer `gguf_q4km_*` on
 every subdir; MLX, GPTQ, and safetensors are explicit-only. The
-pinned llama.cpp 0.3.0.10760 is included in `current_repodata.json`. Hardware virtual
+pinned llama.cpp 0.6.0 is included in `current_repodata.json`. Hardware virtual
 packages do exactly one job:
 **refuse** a pick the machine cannot run. They never *choose*. You get the requested engine or a clear
 refusal, without a silent substitution.
@@ -265,6 +267,7 @@ The supported command matrix is explicit:
 | text-generation        | `mlx-engine`            | yes   | yes    | yes     |
 | text-generation        | `vllm-engine`           | yes   | no     | yes     |
 | text-generation        | `airllm-engine`         | yes   | no     | no      |
+| decision               | `llamacpp-engine`²      | yes¹  | no     | yes     |
 | decision               | `laya-engine` (interim) | yes¹  | no     | yes     |
 | speech-to-text         | `whispercpp-engine`     | yes   | no     | no      |
 | image-text-to-text     | `llamacpp-engine`       | yes   | no     | no      |
@@ -272,6 +275,7 @@ The supported command matrix is explicit:
 | text-generation        | `onnx-engine`           | no    | no     | no      |
 
 ¹ `run` on a decision model takes the same arguments as `decide`.
+² GGUF decision models, main channel only (`llama.cpp` 0.6.0 on `pkgs/main`).
 
 Embedding and ONNX packages are solve-only in this POC. An unlisted task and engine pair is refused
 without materializing weights or selecting a replacement engine.
@@ -279,7 +283,7 @@ without materializing weights or selecting a replacement engine.
 `doc-summarizer` reads the same pointer and calls the runtime's llama.cpp dispatcher on **stock conda, with
 no plugin**. The run verb is a convenience for running by name, not a dependency of the design.
 
-### The decision task (Laya)
+### The decision task
 
 A decision model reads a *state* (text, or a JSON object/array) and answers typed questions in one
 forward pass: `choice` (which option), `score` (where on ordered levels), and `noul` (is this
@@ -299,17 +303,59 @@ The state may also be `@file` or `-` (stdin). `--score ID=low,mid,high` asks for
 systemone `questions` object, and `--json` prints the raw response. `cm decide` takes the same
 arguments.
 
-The hand-off keeps the contract in the runtime and the engine code out of it:
+The hand-off keeps the contract in the runtime and the engine code out of it. Both engines share
+the first and last steps:
 
 1. `conda_model_runtime.decision` builds and validates the request (per type: 1–255 choice options,
-   at least two score levels, optional `true`/`false` noul criteria) **before** the weights are
-   materialized, so a typo costs no download.
-2. `dispatch._run_laya` reads the installed pointer and invokes the target environment's Python as
+   at least two score levels, optional `true`/`false` noul criteria) and checks it against the
+   engine's caps (`decision.limits_for`: llama.cpp takes at most 10 score levels) **before** the
+   weights are materialized, so a typo costs no download.
+2. The engine answers (below).
+3. The runtime checks that every question is answered with its type's fields, then prints the
+   table (or the JSON) on stdout, after a `✓ <model>  N questions answered in Xs` line on stderr.
+
+Both engines report failures with the same typed errors, which `cm` and `conda model` print with
+the same exit codes: `DecisionRequestError` (exit 2), and `DecisionEngineError` or
+`DecisionResponseError` (exit 1).
+
+#### On llama.cpp: a temporary `llama-server`
+
+llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) answers the 
+`POST /v1/systemone` contract itself, so `dispatch._run_llamacpp_decision` (with
+`conda_model_runtime/llama_server.py`) runs one for the length of a single decision:
+
+1. It reads the GGUF header. A file without `<arch>.decision.type` is not a decision model and is
+   refused before anything starts. For the `laya` type (Laya, Julia-1) llama-server must evaluate
+   the whole prompt in one micro-batch, so `--batch-size` and `--ubatch-size` are raised to the
+   context size; decoder types (Kev, lev) keep the defaults. The context is capped at 8192 tokens.
+2. It starts `llama-server -m <gguf> --host 127.0.0.1 --port <free port>` plus those flags and any
+   native flags after `--`, with the server's log in a temp file, and polls `/health`. Meanwhile
+   the runtime draws the same status line as the Laya adapter (on a terminal only); `--verbose`
+   shows the server's own log instead.
+3. It POSTs the request in the shape llama-server requires (`decision.systemone_body`): list-shaped
+   `choice` criteria become an object, and `noul` criteria keys are lowercased. Validation has
+   already refused, for every engine, `noul` keys that differ only in case (`true` and `TRUE`), so
+   lowercasing never drops a description. It keeps the original request to validate the answer.
+   Both requests bypass any `HTTP_PROXY`/`HTTPS_PROXY`, since the server is always on loopback.
+4. It always stops the server, including on errors and Ctrl-C. A 400 becomes a request error with
+   the server's message; a 501, a failed start or a crash becomes an engine error that quotes the
+   end of the server's log.
+
+`conda model serve` on a GGUF decision model runs the same `llama-server` with the same
+model-dependent flags in the foreground, so `/v1/systemone` (and `/health`) are llama.cpp's own,
+and clients send llama-server's request shape. It is narrower than Laya's app: `choice` criteria
+must be an object, `noul` criteria keys must be exactly `"true"`/`"false"`, a `score` question takes
+2–10 levels, and there is no `/v1/systemone/batch`, `option_order` or `labels`. That is why
+`laya-en-421m`'s GGUF builds are opt-in and its default is still the interim build. llama-server
+answers a `noul` question with its probability only; the table shows `|2p - 1|` as its confidence.
+
+#### On the interim Laya engine
+
+1. `dispatch._run_laya` reads the installed pointer and invokes the target environment's Python as
    `python -I -m conda_model_laya decide <prefix> <weights>`, with the request as JSON on stdin. The
    adapter, installed by `laya-engine`, answers with the response as JSON on stdout and draws its
-   status line on stderr.
-3. The runtime checks that every question is answered with its type's fields, then prints the
-   table (or the JSON).
+   status line on stderr. When the adapter fails it prints its own reason and exits non-zero; the
+   runtime then raises an engine error naming the exit status.
 
 Laya loads a checkpoint *directory* (`model.safetensors`, `rl_agent_config.json`, `tokenizer/`,
 `encoder/`) and silently downloads a base encoder from the Hub when part of it is missing. The
@@ -333,11 +379,13 @@ The dispatch logic lives in a conda-free package, `conda-model-runtime`
 
 - `dispatch.py` — the single source of truth for engine → argv hand-off.
 - `decision.py` — the decision request/response contract and its shared CLI arguments.
+- `llama_server.py` — the GGUF decision header reader and the temporary `llama-server` used by
+  `decide` on llama.cpp.
 - `ensure.py` — lazy, idempotent weight materialization (check-first).
 - `fetch.py` — streaming download + sha256 verify + atomic move.
 - `paths.py` — resolves the shared cache and env-local weight paths, and names the files in a
   derived layer-shard directory (the contract shared with the AirLLM adapter).
-- `exceptions.py` — public pointer, materialization, and disk-space errors.
+- `exceptions.py` — public pointer, materialization, disk-space, and decision errors.
 - `gc.py` — ownership-checked cache cleanup, including derived layer shards.
 
 The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate

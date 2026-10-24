@@ -264,7 +264,9 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         help="ask an installed decision model typed questions about a state (one forward pass)",
         epilog='Example: `conda model decide laya-en-421m "I was charged twice" '
         "--choice department=billing,technical,shipping`. The state may be text, @file, or - "
-        "for stdin; text that parses as a JSON object/array is sent as that structure.",
+        "for stdin; text that parses as a JSON object/array is sent as that structure. A GGUF "
+        "decision model (llama.cpp) is answered by a temporary llama-server; anything after a "
+        "`--` is passed to it verbatim.",
     )
     _add_target(p_decide)
     p_decide.add_argument("model", help="model name (see `conda model list`)")
@@ -525,7 +527,9 @@ def _cmd_run(
             "  Running is wired for: text-generation (llama.cpp GGUF all platforms, MLX on Apple,"
         )
         _err("  vLLM on a CUDA box, AirLLM safetensors), speech-to-text (whisper.cpp),")
-        _err("  image-text-to-text (llama.cpp vision), and decision (laya-engine).")
+        _err(
+            "  image-text-to-text (llama.cpp vision), and decision (laya-engine, llamacpp-engine)."
+        )
         _err(
             "  onnx installs and gates on hardware but ships no run path here; the pointer's"
         )
@@ -601,7 +605,11 @@ def _cmd_decide(
     Same order as `run`: resolve the handler, validate the request (no download for a typo), then
     materialize the weights and hand off."""
     from conda_model_runtime import decision
-    from conda_model_runtime.exceptions import DecisionRequestError
+    from conda_model_runtime.exceptions import (
+        DecisionEngineError,
+        DecisionRequestError,
+        DecisionResponseError,
+    )
 
     ptr = _resolve_model(model, _load_pointers(prefix))
     if ptr is None:
@@ -617,10 +625,11 @@ def _cmd_decide(
         _err(
             f"conda model: '{model}' (decision on '{engine}') is solve/gate-only in this POC."
         )
-        _err("  Decisions are wired for laya-engine.")
+        _err("  Decisions are wired for laya-engine and llamacpp-engine.")
         return 1
     try:
         request = decision.request_from_args(args, state)
+        decision.check_limits(request, engine)
     except DecisionRequestError as exc:
         _err(f"conda model decide: {exc}")
         _err(
@@ -637,7 +646,24 @@ def _cmd_decide(
     as_json = bool(
         getattr(args, "decision_json", False) or getattr(args, "json", False) is True
     )
-    return handler(prefix, weights, request, extra or [], as_json=as_json)
+    try:
+        return handler(
+            prefix,
+            weights,
+            request,
+            extra or [],
+            as_json=as_json,
+            model=ptr.get("model_id", model),
+        )
+    except DecisionRequestError as exc:
+        _err(f"conda model decide: {exc}")
+        return 2
+    except DecisionEngineError as exc:
+        _err(f"conda model decide: {exc}")
+        return 1
+    except DecisionResponseError as exc:
+        _err(f"conda model decide: the engine returned an unusable answer: {exc}")
+        return 1
 
 
 def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
@@ -720,7 +746,7 @@ def _cmd_serve(
         _err(
             "  Serving is wired for text-generation (llama.cpp, MLX, vLLM; OpenAI-compatible)"
         )
-        _err("  and decision (laya-engine; /v1/systemone).")
+        _err("  and decision (laya-engine, llamacpp-engine; /v1/systemone).")
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
@@ -730,7 +756,13 @@ def _cmd_serve(
             _err(f"conda model: model '{model}' declares no runnable weights")
         return 1
 
-    return handler(prefix, weights, host, port, api_key, extra)
+    from conda_model_runtime.exceptions import DecisionEngineError
+
+    try:
+        return handler(prefix, weights, host, port, api_key, extra)
+    except DecisionEngineError as exc:
+        _err(f"conda model serve: {exc}")
+        return 1
 
 
 def _split_passthrough() -> list[str]:
