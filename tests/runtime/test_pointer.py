@@ -327,7 +327,7 @@ def test_plugin_loaders_reject_the_same_invalid_pointer(tmp_path, monkeypatch):
 
 def test_demo_package_builder_uses_runtime_validation():
     build_channel = runpy.run_path(
-        Path(__file__).parents[1] / "scripts" / "build_channel.py"
+        Path(__file__).parents[2] / "scripts" / "build_channel.py"
     )
 
     with pytest.raises(ensure.PointerValidationError, match="model_id"):
@@ -351,7 +351,7 @@ def test_demo_package_builder_uses_runtime_validation():
 
 def test_demo_package_builder_places_native_pre_unlink_hooks():
     build_channel = runpy.run_path(
-        Path(__file__).parents[1] / "scripts" / "build_channel.py"
+        Path(__file__).parents[2] / "scripts" / "build_channel.py"
     )
     model_files = build_channel["_model_extra_files"]
 
