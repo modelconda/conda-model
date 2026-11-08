@@ -43,6 +43,11 @@ def _response(payload: bytes) -> io.BytesIO:
     return io.BytesIO(payload)
 
 
+def test_download_size_formatting():
+    assert fetch._fmt_size(512 * 1024**2) == "512 MB"
+    assert fetch._fmt_size(2 * 1024**3) == "2.0 GB"
+
+
 def test_valid_cache_hit_avoids_network(tmp_path, monkeypatch):
     payload = b"verified"
     file = _file("model.gguf", payload)
