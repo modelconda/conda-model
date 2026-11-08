@@ -4,7 +4,6 @@ temporary llama-server, and the front ends' typed error handling."""
 from __future__ import annotations
 
 import importlib
-import io
 import json
 import os
 import re
@@ -26,13 +25,12 @@ from conda_model_runtime.exceptions import (
 )
 from conda_model_runtime.progress import ERASE_LINE
 
+from tests.helpers import Terminal
+
 if TYPE_CHECKING:
     from pathlib import Path
 
 STATE = "Customer: I was charged twice for my order and nobody answers the phone."
-posix_only = pytest.mark.skipif(
-    os.name == "nt", reason="the fake llama-server is a POSIX script"
-)
 
 
 def _request(**kwargs) -> dict:
@@ -437,7 +435,7 @@ def _assert_stopped(record: Path) -> None:
     raise AssertionError(f"llama-server (pid {pid}) is still running")
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_run_converts_the_request_and_prints_a_table(fake_server, capsys):
     request = _full_request()
 
@@ -477,7 +475,7 @@ def test_run_converts_the_request_and_prints_a_table(fake_server, capsys):
     _assert_stopped(fake_server.record)
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_the_summary_falls_back_to_the_gguf_name_and_counts_one_question(
     fake_server, capsys
 ):
@@ -493,19 +491,12 @@ def test_the_summary_falls_back_to_the_gguf_name_and_counts_one_question(
     assert re.fullmatch(r"✓ Laya-Q8_0  1 question answered in \d+s\n", captured.err)
 
 
-class _Terminal(io.StringIO):
-    """A text stream that claims to be a terminal."""
-
-    def isatty(self) -> bool:
-        return True
-
-
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_a_terminal_shows_a_live_line_then_the_summary(
     fake_server, monkeypatch, capsys
 ):
     monkeypatch.setenv("NO_COLOR", "1")
-    terminal = _Terminal()
+    terminal = Terminal()
     monkeypatch.setattr(sys, "stderr", terminal)
 
     status = dispatch._run_llamacpp_decision(
@@ -525,7 +516,7 @@ def test_a_terminal_shows_a_live_line_then_the_summary(
     assert capsys.readouterr().out.splitlines()[0].split()[:2] == ["QUESTION", "ANSWER"]
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_verbose_shows_the_server_log_and_no_status_line(
     fake_server, monkeypatch, capfd
 ):
@@ -546,7 +537,7 @@ def test_verbose_shows_the_server_log_and_no_status_line(
     assert "✓" not in captured.err
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_proxy_settings_do_not_reach_the_local_server(fake_server, monkeypatch, capsys):
     # An unroutable proxy and no NO_PROXY: the health poll and the POST must bypass it.
     for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
@@ -570,7 +561,7 @@ def test_proxy_settings_do_not_reach_the_local_server(fake_server, monkeypatch, 
     _assert_stopped(fake_server.record)
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_run_json_prints_the_server_response(fake_server, capsys):
     status = dispatch._run_llamacpp_decision(
         str(fake_server.prefix),
@@ -583,7 +574,7 @@ def test_run_json_prints_the_server_response(fake_server, capsys):
     assert json.loads(capsys.readouterr().out) == _server_response()
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 @pytest.mark.parametrize(
     "mode,error,message",
     [
@@ -609,7 +600,7 @@ def test_server_errors_are_typed(
     _assert_stopped(fake_server.record)
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_an_answer_that_misses_a_question_is_a_response_error(fake_server):
     response = _server_response()
     del response["answers"]["angry"]
@@ -621,7 +612,7 @@ def test_an_answer_that_misses_a_question_is_a_response_error(fake_server):
         )
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_an_early_exit_quotes_the_server_log(fake_server, monkeypatch):
     monkeypatch.setenv("FAKE_LLAMA_MODE", "exit")
 
@@ -635,7 +626,7 @@ def test_an_early_exit_quotes_the_server_log(fake_server, monkeypatch):
     assert "fake llama-server: failed to load model" in message
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_a_server_that_never_becomes_ready_is_stopped(fake_server, monkeypatch):
     monkeypatch.setenv("FAKE_LLAMA_MODE", "never-ready")
     server = llama_server.TransientServer(
@@ -651,7 +642,7 @@ def test_a_server_that_never_becomes_ready_is_stopped(fake_server, monkeypatch):
     _assert_stopped(fake_server.record)
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_limits_are_checked_before_the_server_starts(fake_server):
     levels = ",".join(str(i) for i in range(11))
 
@@ -665,7 +656,7 @@ def test_limits_are_checked_before_the_server_starts(fake_server):
     assert not (fake_server.record / "argv").exists()
 
 
-@posix_only
+@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
 def test_a_text_gguf_is_refused_before_the_server_starts(fake_server, tmp_path):
     text = _write_gguf(tmp_path / "qwen.gguf", [("general.architecture", "qwen2")])
 

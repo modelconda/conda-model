@@ -1,6 +1,7 @@
 [tool.pytest.ini_options]
-addopts = "-ra"
+addopts = "-ra --strict-markers"
 testpaths = ["tests"]
+markers = ["posix(reason): needs POSIX shell scripts, flock or symlinks; skipped on Windows"]
 
 [tool.ruff]
 target-version = "py310"
