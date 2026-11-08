@@ -22,8 +22,8 @@ libmamba solver reading normal metadata.
   are build-string variants (`{format}_{quant}_{hash}_{build_number}`) selected by MatchSpec. They carry
   a small pointer file (see below) and `depends` edges to a compatible engine, without weights.
 - **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `airllm-engine`,
-  `whispercpp-engine`, `onnx-engine`, and the interim `laya-engine`) depend on the real runtime
-  (`llama.cpp`, `vllm`, `airllm`, `laya`, …)
+  `whispercpp-engine`, `onnx-engine`, `diffusers-engine`, and the interim `laya-engine`) depend on
+  the real runtime (`llama.cpp`, `vllm`, `airllm`, `diffusers`, `laya`, …)
   and declare their hardware needs.
 - **Tool packages** (`doc-summarizer`) list a model in their own `run` dependencies.
 
@@ -31,8 +31,8 @@ Two kinds of constraint make the match trustworthy:
 
 **Format → engine.** Each model build depends on an engine that can load its format. GGUF
 builds require `llamacpp-engine`, GPTQ builds require `vllm-engine`, MLX builds require
-`mlx-engine`, unquantized `safetensors` builds require `airllm-engine`, and `laya` decision
-checkpoints require `laya-engine`. These dependencies do
+`mlx-engine`, unquantized `safetensors` builds require `airllm-engine`, `diffusers` pipelines
+require `diffusers-engine`, and `laya` decision checkpoints require `laya-engine`. These dependencies do
 not exclude an unrelated model using another engine.
 
 Different-format models can share an environment when their runtime dependencies are compatible.
@@ -256,8 +256,8 @@ It loads in `base`, so it needs no `conda activate`. The verbs:
 | `search`| discover installable models in the configured channels     |
 
 `serve` speaks the protocol of the engine's own server: OpenAI-compatible for text generation, the
-`/v1/systemone` contract for decision models. Supported speech and vision tasks are
-runnable through `run` and return a "no serve path" message.
+`/v1/systemone` contract for decision models. Supported speech, vision and
+text-to-image tasks are runnable through `run` and return a "no serve path" message.
 
 The supported command matrix is explicit:
 
@@ -271,11 +271,15 @@ The supported command matrix is explicit:
 | decision               | `laya-engine` (interim) | yes¹  | no     | yes     |
 | speech-to-text         | `whispercpp-engine`     | yes   | no     | no      |
 | image-text-to-text     | `llamacpp-engine`       | yes   | no     | no      |
+| text-to-image          | `diffusers-engine`      | yes³  | no     | no      |
 | embedding              | `llamacpp-engine`       | no    | no     | no      |
 | text-generation        | `onnx-engine`           | no    | no     | no      |
 
 ¹ `run` on a decision model takes the same arguments as `decide`.
 ² GGUF decision models, main channel only (`llama.cpp` 0.6.0 on `pkgs/main`).
+³ `run` writes one PNG (`-o out.png`, default `./<model>-<UTC time>-<seed>.png`) and prints its
+path; `-- --seed N --steps N --width W --height H --guidance G` override the pointer's
+`generation` defaults.
 
 Embedding and ONNX packages are solve-only in this POC. An unlisted task and engine pair is refused
 without materializing weights or selecting a replacement engine.
@@ -394,7 +398,12 @@ package that only AirLLM environments install: `layer_shards.py` produces the de
 module with the target Python as `python -I -m conda_model_airllm`. The Laya adapter,
 `conda-model-laya` (`engines/laya/conda_model_laya/`), follows the same layout: `layout.py` builds
 the temp checkpoint tree, `driver.py` loads Laya and builds the pinned router, and the runtime
-invokes `python -I -m conda_model_laya`. Neither adapter exposes a public engine command.
+invokes `python -I -m conda_model_laya`. The diffusers adapter, `conda-model-diffusers`
+(`engines/diffusers/conda_model_diffusers/`), is the same shape for a standard engine: `layout.py`
+builds the pipeline tree and refuses any `model_index.json` component that is not a diffusers or
+transformers class, `generation.py` validates the request against the pointer's `generation`
+defaults, and `driver.py` loads the stock pipeline hard-offline and writes the PNG; the runtime
+invokes `python -I -m conda_model_diffusers`. No adapter exposes a public engine command.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
 The plugin (`plugin/conda_model_plugin/`) supports conda 25.5 or newer and Python 3.10 or newer. Its

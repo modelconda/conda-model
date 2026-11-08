@@ -193,14 +193,15 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         dest="format",
         default=None,
         metavar="FORMAT",
-        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml, safetensors, laya)",
+        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml, safetensors, laya, "
+        "diffusers)",
     )
     p_install.add_argument(
         "--engine",
         dest="engine",
         default=None,
         metavar="ENGINE",
-        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp, airllm, laya)",
+        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp, airllm, laya, diffusers)",
     )
     p_install.add_argument(
         "--quant",
@@ -215,7 +216,9 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "for interactive)",
         epilog="Anything after a `--` is passed verbatim to the engine's own binary "
         '(e.g. `conda model run qwen2.5-0.5b "hi" -- --temp 0.1`). vLLM and AirLLM '
-        "one-shot have no CLI, so their passthrough is ignored with a note.",
+        "one-shot have no CLI, so their passthrough is ignored with a note. A text-to-image "
+        "model takes `-- --seed N --steps N --width W --height H --guidance G` "
+        '(e.g. `conda model run z-image-turbo "a red fox" -o fox.png -- --seed 7`).',
     )
     _add_target(p_run)
     p_run.add_argument("model", help="model name (see `conda model list`)")
@@ -230,6 +233,14 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         default=None,
         help="audio file for a speech-to-text model (wav/mp3/flac ...)",
+    )
+    p_run.add_argument(
+        "-o",
+        "--output",
+        dest="image_output",
+        metavar="FILE",
+        default=None,
+        help="PNG to write for a text-to-image model (default: ./<model>-<UTC time>-<seed>.png)",
     )
     # Long form only: conda's own pre-parser owns `-v/--verbose` (dest `verbosity`), and a distinct
     # dest keeps ours from colliding with it in the shared namespace.
@@ -253,7 +264,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_run.add_argument(
         "prompt",
         nargs="*",
-        help="prompt text for text-generation, the prompt that accompanies "
+        help="prompt text for text-generation or text-to-image, the prompt that accompanies "
         "--image for a vision model, or the state for a decision model",
     )
     # A decision model's `run` takes the same question flags as `decide`.
@@ -499,11 +510,13 @@ def _cmd_run(
     audio: str | None = None,
     extra: list[str] | None = None,
     args: argparse.Namespace | None = None,
+    output: str | None = None,
 ) -> int:
     """ONE-SHOT run. Always needs input; the KIND of input is fixed by the model's task:
-    text-generation -> prompt text; image-text-to-text -> --image (+ optional prompt); speech-to-text
-    -> --audio. No-input is a consistent, task-tailored usage error that names `conda model chat` --
-    interactive mode lives there now, so `run` means exactly one thing on every engine.
+    text-generation -> prompt text; text-to-image -> prompt text (+ optional ``-o out.png``);
+    image-text-to-text -> --image (+ optional prompt); speech-to-text -> --audio. No-input is a
+    consistent, task-tailored usage error that names `conda model chat` -- interactive mode lives
+    there now, so `run` means exactly one thing on every engine.
 
     `extra` is the verbatim list of tokens the user placed after `--` (see `_split_passthrough`); it is
     forwarded to the engine's own binary so native flags (`--temp`, `-c`, `-ngl`, ...) work unchanged."""
@@ -528,8 +541,9 @@ def _cmd_run(
         )
         _err("  vLLM on a CUDA box, AirLLM safetensors), speech-to-text (whisper.cpp),")
         _err(
-            "  image-text-to-text (llama.cpp vision), and decision (laya-engine, llamacpp-engine)."
+            "  image-text-to-text (llama.cpp vision), text-to-image (diffusers), and decision"
         )
+        _err("  (laya-engine, llamacpp-engine).")
         _err(
             "  onnx installs and gates on hardware but ships no run path here; the pointer's"
         )
@@ -547,9 +561,22 @@ def _cmd_run(
             return 2
         return _cmd_decide(prefix, model, args, text, extra)
 
+    if output is not None and task != dispatch.TEXT_TO_IMAGE:
+        _err(
+            f"conda model run: -o/--output is only for text-to-image models; '{model}' is {task}."
+        )
+        return 2
+
     # Validate the task-appropriate input BEFORE the weights check so the usage guidance (what kind of
     # input this model wants, and that chat exists) is what the user sees first.
-    if task == "speech-to-text":
+    if task == dispatch.TEXT_TO_IMAGE:
+        if not text:
+            _err(
+                f"conda model run: '{model}' is a text-to-image model -- it needs a prompt."
+            )
+            _err(f'  usage:  conda model run {model} "a red fox in snow" [-o fox.png]')
+            return 2
+    elif task == "speech-to-text":
         if not audio:
             _err(
                 f"conda model run: '{model}' is a speech-to-text model -- it needs an audio file."
@@ -583,6 +610,8 @@ def _cmd_run(
     from conda_model_runtime.exceptions import InvalidPromptError
 
     try:
+        if task == dispatch.TEXT_TO_IMAGE:
+            return handler(prefix, weights, text, output, extra)
         if task == "speech-to-text":
             return handler(prefix, weights, audio, extra)
         if task == "image-text-to-text":
@@ -686,6 +715,12 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
         _err(f'  one-shot:  conda model decide {model} "state" --choice ID=a,b,c')
         _err(f"  endpoint:  conda model serve  {model}     (POST /v1/systemone)")
         return 2
+    if task == dispatch.TEXT_TO_IMAGE:
+        _err(
+            f"conda model chat: '{model}' is a text-to-image model -- there's no chat mode."
+        )
+        _err(f'  usage:  conda model run {model} "a red fox in snow" [-o fox.png]')
+        return 2
     if task != "text-generation":
         kind = "speech-to-text" if task == "speech-to-text" else "vision"
         flag = "--audio" if task == "speech-to-text" else "--image"
@@ -747,6 +782,10 @@ def _cmd_serve(
             "  Serving is wired for text-generation (llama.cpp, MLX, vLLM; OpenAI-compatible)"
         )
         _err("  and decision (laya-engine, llamacpp-engine; /v1/systemone).")
+        if task == dispatch.TEXT_TO_IMAGE:
+            _err(
+                f'  one-shot:  conda model run {model} "a red fox in snow" [-o fox.png]'
+            )
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
@@ -820,6 +859,7 @@ def execute(args: argparse.Namespace) -> int:
             audio=args.audio,
             extra=extra,
             args=args,
+            output=getattr(args, "image_output", None),
         )
     if args.cmd == "decide":
         if getattr(args, "model_verbose", False):

@@ -150,6 +150,8 @@ def test_invalid_selection_raises_conda_argument_error(
         ("whisper.cpp", "ggml"),
         ("whisper-cpp", "ggml"),
         ("whispercpp-engine", "ggml"),
+        ("diffusers", "diffusers"),
+        ("diffusers-engine", "diffusers"),
     ],
 )
 def test_roster_engine_aliases_select_published_formats(engine: str, fmt: str) -> None:

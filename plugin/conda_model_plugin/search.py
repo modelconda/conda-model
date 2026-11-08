@@ -9,7 +9,7 @@ channel serves (anaconda.org, conda-forge, a plain ``file://`` dir, an Artifacto
 because every channel is indexed to produce it. It does NOT depend on any bespoke catalog file that
 would only exist for channels built by our own ``build_channel.py``. A "runnable model package" is
 defined generically: one whose ``depends`` names a ``*-engine`` package (llamacpp-engine, mlx-engine,
-vllm-engine, whispercpp-engine, onnx-engine, airllm-engine, laya-engine). That is the same fact the
+vllm-engine, whispercpp-engine, onnx-engine, airllm-engine, laya-engine, diffusers-engine). That is the same fact the
 solver keys on, so search and install agree on what is runnable.
 
 What repodata carries (and thus what we can show honestly): the engine (from ``depends``), the
@@ -80,6 +80,7 @@ _ENGINE_LABEL = {
     "onnx-engine": "onnx",
     "airllm-engine": "airllm",
     "laya-engine": "laya",
+    "diffusers-engine": "diffusers",
 }
 
 

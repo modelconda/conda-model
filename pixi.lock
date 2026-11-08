@@ -133,6 +133,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -235,6 +236,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -324,6 +326,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -460,6 +463,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -579,6 +583,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -686,6 +691,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -818,6 +824,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -934,6 +941,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -1037,6 +1045,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -1173,6 +1182,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -1293,6 +1303,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -1401,6 +1412,7 @@ environments:
       - pypi: ./apps/doc-summarizer
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
+      - pypi: ./engines/diffusers
       - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
@@ -10009,6 +10021,9 @@ packages:
   requires_python: '>=3.10'
 - pypi: ./engines/airllm
   name: conda-model-airllm
+  requires_python: '>=3.10'
+- pypi: ./engines/diffusers
+  name: conda-model-diffusers
   requires_python: '>=3.10'
 - pypi: ./engines/laya
   name: conda-model-laya
