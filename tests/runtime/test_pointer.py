@@ -11,35 +11,9 @@ import pytest
 from conda_model_plugin import announce, subcommand
 from conda_model_runtime import cli, ensure
 
-REVISION = "1" * 40
-DIGEST = "2" * 64
-
-
-def _file(filename="model.gguf"):
-    return {
-        "filename": filename,
-        "source_url": f"https://example.invalid/{REVISION}/{filename}",
-        "source_sha256": DIGEST,
-        "size_bytes": 4_683_074_240,
-    }
-
-
-def _pointer(files=None, weights_subpath=None):
-    files = [_file()] if files is None else files
-    if weights_subpath is None:
-        weights_subpath = files[0]["filename"] if len(files) == 1 else ""
-    return {
-        "schema_version": 2,
-        "model_id": "example-model",
-        "format": "gguf",
-        "quant": "q4_k_m",
-        "engine": "llamacpp-engine",
-        "task": "text-generation",
-        "license": "Apache-2.0",
-        "source_revision": REVISION if files else "main",
-        "weights_subpath": weights_subpath,
-        "files": files,
-    }
+from tests.helpers import REVISION
+from tests.helpers import file_entry as _file
+from tests.helpers import pointer as _pointer
 
 
 def _write_pointer(path, pointer):
@@ -72,7 +46,9 @@ def test_validate_pointer_rejects_unknown_or_non_integer_schema(version):
         ensure.validate_pointer(pointer)
 
 
-@pytest.mark.parametrize("files", [None, {}, "files", [_file(), "not-an-object"]])
+@pytest.mark.parametrize(
+    "files", [None, {}, "files", [_file("model.gguf"), "not-an-object"]]
+)
 def test_validate_pointer_rejects_bad_files_shape(files):
     pointer = _pointer()
     pointer["files"] = files
@@ -114,7 +90,7 @@ def test_validate_pointer_rejects_lone_unicode_surrogate():
 
 
 def test_validate_pointer_rejects_duplicate_filenames():
-    pointer = _pointer([_file(), _file()])
+    pointer = _pointer([_file("model.gguf"), _file("model.gguf")])
 
     with pytest.raises(ensure.PointerValidationError, match="duplicate filename"):
         ensure.validate_pointer(pointer)
@@ -339,7 +315,7 @@ def test_demo_package_builder_uses_runtime_validation():
             task="text-generation",
             license_="Apache-2.0",
             rev=REVISION,
-            files=[_file()],
+            files=[_file("model.gguf")],
             multi_file=False,
         )
 

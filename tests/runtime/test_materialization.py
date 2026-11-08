@@ -18,31 +18,8 @@ from conda_model_plugin import gc as plugin_gc
 from conda_model_plugin.prefetch import PrefetchWeightsAction
 from conda_model_runtime import cli, ensure, fetch, gc, paths
 
-REVISION = "1" * 40
-
-
-def _file(filename: str, payload: bytes) -> dict:
-    return {
-        "filename": filename,
-        "source_url": f"https://example.invalid/{REVISION}/{filename}",
-        "source_sha256": sha256(payload).hexdigest(),
-        "size_bytes": len(payload),
-    }
-
-
-def _pointer(files: list[dict]) -> dict:
-    return {
-        "schema_version": 2,
-        "model_id": "example-model",
-        "format": "gguf",
-        "quant": "q4_k_m",
-        "engine": "llamacpp-engine",
-        "task": "text-generation",
-        "license": "Apache-2.0",
-        "source_revision": REVISION if files else "main",
-        "weights_subpath": files[0]["filename"] if len(files) == 1 else "",
-        "files": files,
-    }
+from tests.helpers import file_entry as _file
+from tests.helpers import pointer as _pointer
 
 
 def _installed_pointer(tmp_path: Path, pointer: dict) -> tuple[Path, Path, Path]:
@@ -491,12 +468,7 @@ def test_complete_model_hashes_each_file_once(tmp_path, monkeypatch):
     ]
 
 
-posix_only = pytest.mark.skipif(
-    os.name == "nt", reason="verification stamps are POSIX-only"
-)
-
-
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 def test_second_ensure_skips_hashing_via_stamps(tmp_path, monkeypatch):
     _pointer_data, prefix, model_dir, pointer_path = _two_file_model(tmp_path)
     ensure.ensure_weights(str(pointer_path), str(prefix))
@@ -515,7 +487,7 @@ def test_second_ensure_skips_hashing_via_stamps(tmp_path, monkeypatch):
     ) == {"size": 5, "mtime_ns": entry.st_mtime_ns, "ctime_ns": entry.st_ctime_ns}
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 def test_full_verify_always_hashes(tmp_path, monkeypatch):
     _pointer_data, prefix, _model_dir, pointer_path = _two_file_model(tmp_path)
     ensure.ensure_weights(str(pointer_path), str(prefix))
@@ -552,7 +524,7 @@ def _restore_mtime(path: Path) -> None:
     os.utime(path, ns=(entry.st_atime_ns, entry.st_mtime_ns))  # same mtime, new ctime
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 @pytest.mark.parametrize(
     "change", [_rewrite_same_bytes, _link_elsewhere, _restore_mtime]
 )
@@ -571,7 +543,7 @@ def test_any_inode_change_forces_a_rehash(tmp_path, monkeypatch, change):
     assert calls == [str(path)]
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 def test_same_size_corruption_is_never_masked_by_a_stamp(tmp_path):
     prefix, path, digest = _stamped_file(tmp_path)
     path.write_bytes(b"corrupt!")  # same size as b"verified"
@@ -579,7 +551,7 @@ def test_same_size_corruption_is_never_masked_by_a_stamp(tmp_path):
     assert not fetch.file_verified(str(path), digest, 8, prefix)
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 @pytest.mark.parametrize(
     "stamp",
     ["{not json", "[]", '{"size": 8}', '{"size": "8", "mtime_ns": 1}', "\udcff"],
@@ -595,7 +567,7 @@ def test_corrupt_stamp_falls_back_to_hashing(tmp_path, monkeypatch, stamp):
     assert json.loads(stamp_path.read_text(encoding="utf-8"))["size"] == 8
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 def test_unwritable_cache_only_costs_a_rehash(tmp_path, monkeypatch):
     payload = b"verified"
     path = tmp_path / "model.gguf"
@@ -630,7 +602,7 @@ def test_windows_always_hashes_in_full(tmp_path, monkeypatch):
     assert not os.path.exists(paths.verified_dir(prefix))
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 def test_publish_records_a_stamp_so_the_first_run_is_quick(tmp_path, monkeypatch):
     payload = b"verified"
     file = _file("model.gguf", payload)
@@ -653,7 +625,7 @@ def test_publish_records_a_stamp_so_the_first_run_is_quick(tmp_path, monkeypatch
     assert calls == []
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 def test_on_verify_reports_whole_model_bytes_only_while_hashing(tmp_path):
     _pointer_data, prefix, _model_dir, pointer_path = _two_file_model(tmp_path)
     seen = []
@@ -669,7 +641,7 @@ def test_on_verify_reports_whole_model_bytes_only_while_hashing(tmp_path):
     assert seen == []
 
 
-@posix_only
+@pytest.mark.posix(reason="verification stamps are POSIX-only")
 def test_gc_drops_stamps_of_reclaimed_blobs_only(tmp_path):
     prefix = tmp_path / "prefix"
     cache = Path(paths.prepare_cache_dir(str(prefix)))
