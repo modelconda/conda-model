@@ -28,7 +28,7 @@ Place tests by **module under test**, not by the model or engine used in a fixtu
 | Consumer applications and demos | `tests/apps/` |
 | Project documentation and Pages checks | `tests/project/` |
 
-`tests/runtime/test_smoke.py` currently also covers plugin GPU/VRAM helpers; its split into the appropriate folders is deferred to PR 1c. `tests/recipes/fixtures/` holds the tiny random Z-image pointer copied into an environment by the e2e `diffusers-cpu` job for both ecosystems.
+Runtime path and download-size tests live in `tests/runtime/`; plugin GPU detection and VRAM gate tests live in `tests/plugin/`. `tests/recipes/fixtures/` holds the tiny random Z-image pointer copied into an environment by the e2e `diffusers-cpu` job for both ecosystems.
 
 ## Shared test infrastructure
 
