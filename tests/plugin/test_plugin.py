@@ -18,7 +18,7 @@ from conda.plugins.types import (
 from conda_model_plugin import gpu_mem, subcommand, vram_gate
 from conda_model_runtime import cli, dispatch
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _record(name: str, floor: str | None = None):
