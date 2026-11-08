@@ -93,7 +93,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1119  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1120  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -106,7 +106,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1119
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1120
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.6.0-...
 ```
@@ -134,9 +134,9 @@ still installs:
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install --dry-run -c ./channel -c defaults "llama-3.3-70b[build=gguf_*]"
 CondaModelMemoryError: refusing to install ... llama-3.3-70b needs __gpu_mem >=48 GiB
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install -c ./channel -c defaults "llama-3.3-70b[build=safetensors_*]"
-  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_113
-  airllm-engine        channel::airllm-engine-0.1.0-h6
-  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_6
+  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_114
+  airllm-engine        channel::airllm-engine-0.1.0-h7
+  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_7
   airllm               channel::airllm-4.0.0-py_1
   pytorch              pkgs/main::pytorch-...
 ```
@@ -192,9 +192,9 @@ the interim `laya-engine` (Laya's reference runtime) on CPU, MPS or CUDA, on eve
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1106
-  laya-engine       channel::laya-engine-0.1.0-h6
-  conda-model-laya  channel::conda-model-laya-0.1.0-py_4
+  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1107
+  laya-engine       channel::laya-engine-0.1.0-h7
+  conda-model-laya  channel::conda-model-laya-0.1.0-py_5
   laya              channel::laya-0.3.23-py_2
   pytorch           pkgs/main::pytorch-...
 $ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
@@ -221,8 +221,8 @@ llama.cpp 0.6.0's own `llama-server`. They matched the interim build on a fixed 
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "laya-en-421m[build=gguf_*]"
-  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_106
-  llamacpp-engine   channel::llamacpp-engine-0.3.0-h12
+  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_107
+  llamacpp-engine   channel::llamacpp-engine-0.3.0-h13
   llama.cpp         pkgs/main::llama.cpp-0.6.0-...
 $ conda model decide laya-en-421m "Customer: I was charged twice for my order and nobody answers the phone." \
     --choice department=billing,technical,shipping --score "urgency=can wait,this week,today,right now"
@@ -256,6 +256,39 @@ engine) noul keys that differ only in case, such as `true` and `TRUE`. The same 
 the other GGUF decision models (`julia-1`, `kev-0.8b`, `kev-4b`, `lev`). All GGUF decision builds
 are main-channel only: conda-forge's `llama.cpp` predates `/v1/systemone`.
 
+##### Image generation: `text-to-image`
+
+`z-image-turbo` (Tongyi-MAI Z-Image-Turbo, 6B, Apache-2.0) is a **text-to-image** model. It runs
+on `diffusers-engine`: the stock `diffusers` and `pytorch` from the channel's own ecosystem, driven
+by the `conda-model-diffusers` adapter. The engine has a CUDA build and a CPU/MPS build. The CUDA
+build requires CUDA 12+ and has a higher build number, but classic can select the CPU engine even
+when CUDA is reported. To require CUDA, include `'diffusers-engine[build=h_cuda_*]'` in the install
+command and verify the resolved engine and PyTorch builds. The model is published for `linux-64`,
+`win-64` (CUDA) and `osx-arm64` (MPS), with a `__gpu_mem` floor of 16 GiB (24 GiB on macOS, where
+Metal reports about three quarters of unified memory):
+
+```console
+$ conda install --override-channels -c ./channel -c defaults z-image-turbo 'diffusers-engine[build=h_cuda_*]'
+  z-image-turbo           channel::z-image-turbo-1.0.0-diffusers_f32_328a91d_1102
+  diffusers-engine        channel::diffusers-engine-0.1.0-h_cuda_2
+  conda-model-diffusers   channel::conda-model-diffusers-0.1.0-py_2
+  diffusers               pkgs/main::diffusers-0.39.0-...
+  pytorch                 pkgs/main::pytorch-...-gpu_cuda...
+$ conda model run z-image-turbo "a red fox in fresh snow, golden hour" -o fox.png -- --seed 7
+conda model: seed 7
+✓ z-image-turbo  image written in …
+/home/me/fox.png
+```
+
+`run` writes one PNG and prints only its path on stdout. Without `-o` the file is
+`./<model>-<UTC time>-<seed>.png`. The model's defaults (9 steps, no guidance, 1024×1024) live in its
+pointer; `-- --seed N --steps N --width W --height H --guidance G --negative-prompt TEXT` override
+them. On an accelerator, model CPU offload is enabled by default; if it cannot be enabled, the run
+stops and reports the failure. Pass `--no-offload` after `--` to keep the whole pipeline on the GPU
+(faster, more memory). The PNG records the prompt, seed and settings. The first run downloads and
+verifies about 33 GB of weights. There is no `chat` or `serve` for image models; under pixi the same
+command is `cm run`.
+
 ##### Optional sugar: `conda model install`
 
 `conda model install` is **pure client-side sugar** over the same packages — it translates
@@ -272,6 +305,7 @@ install` (no repodata changes, resolves to the exact builds above):
 | `conda model install llama-3.3-70b --engine airllm` | `llama-3.3-70b[build=safetensors_*]` |
 | `conda model install laya-en-421m --engine llamacpp` | `laya-en-421m[build=gguf_*]` (main channel) |
 | `conda model install laya-en-421m --engine laya` | `laya-en-421m[build=laya_*]` |
+| `conda model install z-image-turbo --engine diffusers` | `z-image-turbo[build=diffusers_*]` |
 
 The vLLM/GPTQ packages require Linux x86-64, Python 3.11 or 3.12, and compatible CUDA hardware.
 NVIDIA execution remains unverified.

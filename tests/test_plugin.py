@@ -330,8 +330,9 @@ def test_plugin_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
         (dispatch._run_vllm, ("/w", "a\x00b")),
         (dispatch._run_airllm, ("/w", "a\x00b")),
         (dispatch._run_llamacpp_mtmd, ("/w", "/img.png", "a\x00b")),
+        (dispatch._run_diffusers, ("/w", "a\x00b")),
     ],
-    ids=["llamacpp", "mlx", "vllm", "airllm", "mtmd"],
+    ids=["llamacpp", "mlx", "vllm", "airllm", "mtmd", "diffusers"],
 )
 def test_prompt_with_nul_raises_typed_error_before_exec(monkeypatch, handler, args):
     from conda_model_runtime.exceptions import InvalidPromptError
