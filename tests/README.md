@@ -2,6 +2,10 @@
 
 Choose the cheapest tier that can observe the behaviour. Prefer a focused pytest test for logic and contracts; use a built channel, real end-to-end flow, or hardware/release check only when the behaviour requires it. Run commands from the repository root.
 
+The workspace requires Pixi **0.74.0 or newer**: inline `conda-pypi-map` entries require 0.71.0, and the workspace environment's `platforms` field requires 0.74.0. CI pins 0.74.0 for these checks. To avoid changing a system installation, download an official Pixi release binary to a temporary directory and invoke it by its absolute path. Use `--locked` to verify the checked-in lockfile without updating it.
+
+Channel tasks rebuild their output directories, deleting existing contents except `src_cache`; run them in a disposable checkout if those artifacts must be preserved.
+
 ## Test tiers
 
 1. **Pytest unit and contract tests:** `pixi run -e dev check` runs lint, format-check and pytest; use `pixi run -e dev test -- tests/runtime/test_pointer.py` for a focused test. In [tests.yml](../.github/workflows/tests.yml), `checks` runs the locked dev check; `compatibility` runs pytest in `compat310` and `compat314` on Linux, macOS and Windows. Locally, run `pixi run -e compat310 test` and `pixi run -e compat314 test` for those environments.
@@ -28,7 +32,7 @@ Place tests by **module under test**, not by the model or engine used in a fixtu
 | Consumer applications and demos | `tests/apps/` |
 | Project documentation and Pages checks | `tests/project/` |
 
-Runtime path and download-size tests live in `tests/runtime/`; plugin GPU detection and VRAM gate tests live in `tests/plugin/`. `tests/recipes/fixtures/` holds the tiny random Z-image pointer copied into an environment by the e2e `diffusers-cpu` job for both ecosystems.
+`tests/runtime/historical-d7fa621.zip` snapshots the runtime and plugin from WIP revision `d7fa621` for version-skew tests without requiring Git history. Runtime path and download-size tests live in `tests/runtime/`; plugin GPU detection and VRAM gate tests live in `tests/plugin/`. `tests/recipes/fixtures/` holds the tiny random Z-image pointer copied into an environment by the e2e `diffusers-cpu` job for both ecosystems.
 
 ## Shared test infrastructure
 

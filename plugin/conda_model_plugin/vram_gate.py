@@ -21,7 +21,8 @@ different deployment host.
 Under conda WITHOUT this plugin, or under pixi/mamba, the hook never runs -> VRAM is never "reported"
 here -> PROCEED, which matches the rule. So enabling the gate does not break backward compatibility.
 
-``CONDA_MODEL_NO_VRAM_GATE`` disables the check (escape hatch, mirrors ``CONDA_MODEL_NO_PREFETCH``).
+``CONDA_MODEL_NO_VRAM_GATE`` disables the check (escape hatch, mirrors ``CONDA_MODEL_PREFETCH``
+with inverted polarity).
 """
 
 from __future__ import annotations
