@@ -132,13 +132,16 @@ GC reclaims cache blobs no environment references anymore.
 
 Runtime and plugin readers accept `schema_version: 2` only. They require `model_id`, `format`,
 `quant`, `engine`, `task`, `license`, `source_revision`, `weights_subpath`, and `files`. Unknown keys
-are retained so compatible metadata can be added without changing the schema.
+are retained so compatible metadata can be added without changing the schema. `model_id` must be one
+safe path component. The id `engines` and every case variant are reserved for the engine-descriptor
+subtree, so pointer discovery and orphan cleanup never treat that subtree as a model, including on
+case-insensitive filesystems.
 
 For remotely fetched files, `source_revision` is an immutable 40-character commit, `source_url` is
 HTTPS, `size_bytes` is a positive integer, and `filename` is one relative path component. Every file
 requires a lowercase SHA-256 digest.
 
-Two optional fields are read only by engine adapters, never by materialization:
+Optional fields add engine and provenance metadata without changing materialization:
 
 - **`layout`** maps a declared `filename` to a relative POSIX subpath of one or two components
   (`{"config.json": "encoder/config.json"}`). Weights are still materialized flat; an adapter whose
@@ -146,7 +149,18 @@ Two optional fields are read only by engine adapters, never by materialization:
   runtime validates every value with the same path-component rules as `filename`, and refuses two
   files on one path or a file path reused as a directory.
 - **`interface`** names the request/response contract a model's `serve` speaks, e.g.
-  `"systemone/v1"`. It is informational.
+  `"systemone/v1"`. It is informational and does not select a serve entry.
+- **`engine_args`** is the single source of model-specific launch flags for descriptor-driven
+  `serve` and llama.cpp's temporary decision server. It is an array of literal, non-empty argv
+  strings with no NUL bytes, placeholder expansion, environment expansion, or shell interpretation.
+  It rejects the listed binding, authentication, TLS, and model-selection flags: `--host`, `--port`,
+  `--api-key`, `--api-key-file`, `--ssl-key-file`, `--ssl-cert-file`, `-m`, and `--model`, including
+  their `--flag=value` forms. That generic list is not exhaustive for every engine. The llama-server
+  decision path additionally validates its own option vocabulary and aliases before launch.
+- **`source_purl`** is optional provenance, not a replacement for the URLs, revision, sizes, and
+  hashes that authorize fetching. It must start with `pkg:`. For
+  `pkg:huggingface/...@<rev>`, `<rev>` must equal `source_revision`. Existing pointers need not add
+  it.
 
 A single-file model sets `weights_subpath` to its declared filename. Multi-file directory models and
 solve-only pointers use an empty value. Solve-only pointers also use `files: []`. Readers reject an
@@ -155,18 +169,134 @@ unsupported schema or invalid path before starting network activity or writing m
 Changing the meaning of an existing field requires a new schema version. Package generation must use
 the runtime validator, and readers must support a new version before packages begin emitting it.
 This validator is the first supported definition of version 2. Earlier hand-built PoC artifacts were
-never a published contract and must be rebuilt against it.
+never a published contract and must be rebuilt against it. The canonical machine-readable contract
+is the repo-root [pointer JSON Schema](../schemas/conda-model.v2.schema.json), with cross-field and
+filesystem checks retained in the runtime validator.
+
+### Engine descriptor contract
+
+Every engine package installs one schema-v1 descriptor, including an engine with no server:
+
+```text
+<prefix>/share/conda-model/engines/<engine>/conda-model-engine.json
+```
+
+The descriptor names its `engine` and wrapped `runtime`, and maps exact pointer `task` values to
+`serve` entries. An entry declares a binary, an argument template, a protocol, an endpoint, optional
+authentication, and whether user extra arguments are accepted. Templates support only `${PYTHON}`,
+`${PREFIX}`, `${WEIGHTS}`, `${HOST}`, and `${PORT}`. Binaries resolve inside the target prefix, never
+through the ambient `PATH`. On Windows, `.bat` and `.cmd` wrappers are refused even when explicitly
+named, because the operating system can launch them through a shell. Install a native executable
+instead; a native candidate elsewhere in the prefix is preferred over a batch wrapper.
+
+The proposed portable contract covers `schema_version`, `engine`, `runtime`, and `serve`. Conda-model
+also recognizes these optional top-level extensions:
+
+- `module` names a dotted Python adapter module. It is required when a `run` entry uses `python`.
+- `run` maps a task to an execution mode for `run` or `decide`; `chat` maps a task to a chat mode.
+  Supported tasks and modes are constrained by the installed runtime's vocabulary. `python` is the
+  adapter extension path; the other modes are built-in runtime handlers, not arbitrary commands.
+
+For a Python run mode, the runtime invokes the named module with the target prefix's Python in
+isolated mode; its verb and arguments depend on the task. New engines can implement supported tasks
+with adapters without adding an engine-name dispatch table. Adding a native mode instead requires a
+runtime and descriptor-vocabulary change. The current native modes remain built-in pending a separate
+boundary decision.
+
+An empty `"serve": {}` means "known engine, no serve path", not a missing descriptor. A missing,
+unreadable, or invalid descriptor is an engine installation error that advises reinstalling the
+engine; there is no hardcoded serve fallback. Conda-model requires `run.decision` to be `python` or
+`systemone-server` before serving a decision task. For `python`, the decision serve entry must use
+`${PYTHON}` and begin its arguments with `-I`, `-m`, the declared `module`, `serve`, `${PREFIX}`,
+`${WEIGHTS}`. The `systemone-server` entry must use `llama-server` with `-m`, `${WEIGHTS}` first;
+the runtime also runs the GGUF and pointer-argument guard and rejects another model selection. Both
+commands must include `--host`, `${HOST}` and `--port`, `${PORT}` exactly once. Missing decision run
+metadata fails with an instruction to upgrade the engine; an incompatible serve command fails with a
+reinstall or upgrade instruction. These checks are conda-model behavior, not requirements of the
+proposed serve-only portable contract.
+
+For a selected entry, launch order is:
+
+```text
+resolved binary → descriptor argv template → authentication → pointer engine_args → user flags
+```
+
+An authentication flag and key occupy the authentication position in argv. Environment-based
+authentication instead sets the named variable in the child environment. If the entry has no `auth`
+and the caller requests `--api-key`, the runtime refuses rather than starting an unauthenticated
+server. When `extra_args` is false, user flags are warned about and ignored. Descriptor content is
+byte-identical across subdirs for each build. `llamacpp-engine`'s forge build omits the decision
+capability because its pinned runtime lacks it; all other engines use the same descriptor across
+ecosystems. Platform differences come from placeholders and prefix-local executable lookup.
+
+The canonical machine-readable contract is the repo-root
+[engine descriptor JSON Schema](../schemas/conda-model-engine.v1.schema.json). It validates the
+conda-model extensions as well as the proposed portable fields; cross-field serve safety checks remain
+in the runtime.
+
+#### Runtime and engine version skew
+
+The conda plugin uses the runtime in its **host** environment, while the descriptor, engine and
+adapter are in the target prefix. `cm` uses its own installed runtime. The table describes the
+checked-in engines, not arbitrary future engines. "Old" means WIP revision `d7fa621`: its v1
+validator ignores `run`, `chat`, and `module`, and its run/chat dispatch is keyed by engine name.
+"New" means the descriptor-driven runtime and descriptors with these extensions. Tests exercise
+both frontends with both revisions and descriptors; they stub inference, not actual model execution.
+
+| Task and verb | New runtime + old descriptor | New runtime + new descriptor | Old runtime + either descriptor |
+|---|---|---|---|
+| Text generation `run` | Upgrade engine: run metadata absent | Declared mode runs | Known engine's hardcoded handler runs |
+| Text generation `chat` | Upgrade engine: metadata absent | Declared REPL runs; otherwise no REPL | Known llama.cpp/MLX REPL; otherwise no REPL |
+| Text generation `serve` | Existing serve entry works | Existing serve entry works | Existing serve entry works |
+| Decision `run` / `decide` | Upgrade engine: run metadata absent | Declared mode runs when supported; forge llama.cpp has no decision path | Known engine's hardcoded handler runs |
+| Decision `serve` | Upgrade engine: safety metadata absent | Declared path runs with its safety checks; forge llama.cpp has no decision path | Descriptor serve path runs; only the named llama.cpp engine receives the old GGUF guard |
+| Speech, vision, image `run` | Upgrade engine: run metadata absent | Declared mode runs; `cm` directs speech/vision to the plugin | Known engine's hardcoded handler runs; same `cm` limitation |
+| Speech, vision, image `chat` / `serve` | No chat or serve path | No chat or serve path | No chat or serve path |
+| Embedding / ONNX `run` | Upgrade engine: metadata absent | No declared run path | Solve-only; no handler |
+| Embedding / ONNX `chat` / `serve` | No chat or serve path, or upgrade when text chat metadata is absent | No chat or serve path | No chat or serve path |
+
+A missing `run` extension is ambiguous even for a solve-only engine, so the new runtime gives an
+upgrade instruction rather than assuming it has no handler. The current ONNX descriptor explicitly
+uses an empty `run` map to declare no run path. For text chat, absence of both `run` and `chat`
+likewise gives an upgrade instruction; a present `run` map without a chat entry means no REPL.
+Non-decision `serve` needs no extension metadata. Decision serve compatibility checks run when
+resolving serve capability, before weight materialization or launch; incompatible entries are errors
+rather than advertised capabilities.
+
+The old validator accepts the new fields, but ignores their meaning. Consequently old clients can
+silently use hardcoded handlers instead of a newer descriptor's declared modes, and do not enforce
+new decision serve checks; their behavior is not a safety guarantee for new or renamed engines.
+In particular, an old host runtime can attempt decision `run` on the forge llama.cpp engine even
+though its descriptor omits that capability. This omission is not a solve-time guarantee: manually
+installing a main-only decision pointer beside the forge engine remains unsupported. Upgrade the host
+runtime and plugin together, as well as the target engine, before relying on those checks. Unknown
+modes or schema versions rejected by
+the new runtime give a reinstall hint and an
+instruction to upgrade the frontend runtime. A future field unknown to an older runtime may instead
+be ignored; a new capability requiring enforcement needs explicit version coordination. These results
+alone do not justify widening runtime pins or deciding a descriptor version bump.
+
+Descriptor v1 remains provisional for the portable serve contract. Revisit a versioned capability or
+compatibility path if third-party clients must serve decisions from older descriptors.
 
 ### Materialization and failures
 
-Explicit `fetch`, `run`, `chat`, and `serve` operations are strict. They succeed only after every
+Explicit `fetch`, `run`, `chat`, `serve`, and `decide` operations are strict. They succeed only after every
 declared file exists as a regular file and matches its declared size and SHA-256 digest. Existing
 environment files and shared cache entries are checked before use. A failed download, integrity
 check, or filesystem operation prints one diagnostic to stderr and exits with status 1. Invocation
 errors exit with status 2. Engine exit codes are forwarded after materialization succeeds.
 
-The pre-transaction download is only an optimization. Its failures do not abort package
-installation. The next explicit fetch or run retries and reports the failure.
+Model weights are lazy by default: installing a normal model package installs only its pointer, not
+its weights. They materialize on first `run`, `chat`, `serve`, or `decide`, or through explicit
+`fetch`. The conda plugin prefetches during installation only when `CONDA_MODEL_PREFETCH` is exactly
+`"1"`; unset or any other value keeps prefetch off. Conda offline mode skips prefetch even with opt-in.
+Prefetch is a best-effort optimization: its failures never abort installation. The next explicit
+`fetch` or inference operation retries and reports the failure.
+
+Without opt-in, online, non-quiet installs may print an advisory notice for models with pending
+weights. The notice checks file type and size without hashing cached blobs; verification still
+happens before use.
 
 Downloads use unique staging files and are published atomically. Concurrent downloads of the same
 digest converge on one verified cache entry. Completed files from a partial multi-file download stay
@@ -241,8 +371,8 @@ conda-model does not reimplement inference. Generation is the engine's own binar
 
 1. read the `conda-model.json` pointer for the named model,
 2. make sure the weights are present (lazy fetch if not),
-3. dispatch on the pointer's `engine`,
-4. hand off to that engine's binary with the resolved path.
+3. load the pointer's `engine` descriptor and select the task's run mode,
+4. hand off to a built-in handler or the declared Python adapter with the resolved path.
 
 It loads in `base`, so it needs no `conda activate`. The verbs:
 
@@ -252,10 +382,13 @@ It loads in `base`, so it needs no `conda activate`. The verbs:
 | `decide`| one decision: a state plus typed questions (decision models)|
 | `chat`  | interactive REPL (text-generation engines)                  |
 | `serve` | foreground HTTP endpoint: OpenAI-compatible for text-gen, `/v1/systemone` for decision |
-| `list`  | installed model names (the bare package names)               |
+| `list`  | installed model names; `--json` emits the local inventory   |
 | `info`  | pretty-print the pointer                                    |
 | `fetch` | prefetch + verify weights now (all installed, or named)     |
 | `search`| discover installable models in the configured channels     |
+
+See the [installed-model inventory reference](reference/commands.md#installed-model-inventory) for
+`cm list [--json]`, `conda model list --json`, and the version-1 JSON fields.
 
 `serve` speaks the protocol of the engine's own server: OpenAI-compatible for text generation, the
 `/v1/systemone` contract for decision models. Supported speech, vision and
@@ -330,14 +463,23 @@ llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) ans
 `POST /v1/systemone` contract itself, so `dispatch._run_llamacpp_decision` (with
 `conda_model_runtime/llama_server.py`) runs one for the length of a single decision:
 
-1. It reads the GGUF header. A file without `<arch>.decision.type` is not a decision model and is
-   refused before anything starts. For the `laya` type (Laya, Julia-1) llama-server must evaluate
-   the whole prompt in one micro-batch, so `--batch-size` and `--ubatch-size` are raised to the
-   context size; decoder types (Kev, lev) keep the defaults. The context is capped at 8192 tokens.
-2. It starts `llama-server -m <gguf> --host 127.0.0.1 --port <free port>` plus those flags and any
-   native flags after `--`, with the server's log in a temp file, and polls `/health`. Meanwhile
-   the runtime draws the same status line as the Laya adapter (on a terminal only); `--verbose`
-   shows the server's own log instead.
+1. Before `serve` starts llama-server, and before `decide` starts its temporary server, a guard reads
+   the GGUF header and cross-checks the pointer. A file without `<arch>.decision.type` is not a
+   decision model and is refused. The pointer's `engine_args` must contain `--ctx-size N`, where N is
+   no greater than the header context. For the `laya` and `clef` types, `--batch-size` and `--ubatch-size` must also
+   equal N so the whole prompt fits in one micro-batch; decoder types such as Kev and lev do not
+   require those flags. The guard checks their short and underscore aliases as the same options,
+   rejecting duplicates. Pointer arguments use a small validated llama-server option vocabulary;
+   the decision descriptor may additionally set validated execution options, but not model, context,
+   or    batch options; native decision auth, if present, must use `--api-key`. Unknown options fail closed.
+   Native arguments after `--` are user overrides and are not subject to that guard. A violation raises
+   a typed error naming the pointer.
+2. It starts `llama-server -m <gguf> --host 127.0.0.1 --port <free port>` plus the pointer's
+   `engine_args` and any native flags after `--`, with the server's log in a temp file, and polls
+   `/health`. The pointer is the launch source of truth: the header remains a correctness guard and
+   an input to the [authoring helper](package-authoring.md#author-a-model-pointer), never a source of
+   derived launch argv. Meanwhile the runtime draws the same status line as the Laya adapter (on a
+   terminal only); `--verbose` shows the server's own log instead.
 3. It POSTs the request in the shape llama-server requires (`decision.systemone_body`): list-shaped
    `choice` criteria become an object, and `noul` criteria keys are lowercased. Validation has
    already refused, for every engine, `noul` keys that differ only in case (`true` and `TRUE`), so
@@ -347,8 +489,8 @@ llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) ans
    the server's message; a 501, a failed start or a crash becomes an engine error that quotes the
    end of the server's log.
 
-`conda model serve` on a GGUF decision model runs the same `llama-server` with the same
-model-dependent flags in the foreground, so `/v1/systemone` (and `/health`) are llama.cpp's own,
+`conda model serve` on a GGUF decision model runs the same `llama-server` with the same pointer
+`engine_args` in the foreground, so `/v1/systemone` (and `/health`) are llama.cpp's own,
 and clients send llama-server's request shape. It is narrower than Laya's app: `choice` criteria
 must be an object, `noul` criteria keys must be exactly `"true"`/`"false"`, a `score` question takes
 2–10 levels, and there is no `/v1/systemone/batch`, `option_order` or `labels`. That is why
@@ -357,11 +499,11 @@ answers a `noul` question with its probability only; the table shows `|2p - 1|` 
 
 #### On the interim Laya engine
 
-1. `dispatch._run_laya` reads the installed pointer and invokes the target environment's Python as
-   `python -I -m conda_model_laya decide <prefix> <weights>`, with the request as JSON on stdin. The
-   adapter, installed by `laya-engine`, answers with the response as JSON on stdout and draws its
-   status line on stderr. When the adapter fails it prints its own reason and exits non-zero; the
-   runtime then raises an engine error naming the exit status.
+1. The generic Python adapter runner selects `conda_model_laya` from the descriptor and invokes the
+   target environment's Python as `python -I -m conda_model_laya decide <prefix> <weights>`, with the
+   request as JSON on stdin. The adapter, installed by `laya-engine`, answers with the response as
+   JSON on stdout and draws its status line on stderr. When the adapter fails it prints its own reason
+   and exits non-zero; the runtime then raises an engine error naming the exit status.
 
 Laya loads a checkpoint *directory* (`model.safetensors`, `rl_agent_config.json`, `tokenizer/`,
 `encoder/`) and silently downloads a base encoder from the Hub when part of it is missing. The
@@ -383,15 +525,19 @@ answers any other `model` or `task` with HTTP 422.
 The dispatch logic lives in a conda-free package, `conda-model-runtime`
 (`runtime/conda_model_runtime/`), so it can't drift between conda and pixi:
 
-- `dispatch.py` — the single source of truth for engine → argv hand-off.
+- `dispatch.py` — descriptor-selected built-in and Python-adapter `run`/`chat`/`decide` hand-off,
+  and descriptor-driven `serve`.
+- `engine_descriptor.py` — schema-v1 descriptor validation, secure loading, and task selection.
 - `decision.py` — the decision request/response contract and its shared CLI arguments.
-- `llama_server.py` — the GGUF decision header reader and the temporary `llama-server` used by
+- `llama_server.py` — the GGUF decision header guard and the temporary `llama-server` used by
   `decide` on llama.cpp.
 - `ensure.py` — lazy, idempotent weight materialization (check-first).
+- `inventory.py` — versioned local model inventory, including descriptor serve metadata and
+  installed-package GPU-memory floors.
 - `fetch.py` — streaming download + sha256 verify + atomic move.
 - `paths.py` — resolves the shared cache and env-local weight paths, and names the files in a
   derived layer-shard directory (the contract shared with the AirLLM adapter).
-- `exceptions.py` — public pointer, materialization, disk-space, and decision errors.
+- `exceptions.py` — public pointer, materialization, disk-space, descriptor, and decision errors.
 - `gc.py` — ownership-checked cache cleanup, including derived layer shards.
 
 The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate
@@ -415,7 +561,8 @@ loads its public payload from `conda.plugins.types` and imports only the impleme
 - `conda_virtual_packages` → `CondaVirtualPackage` → exports `__gpu_mem` (`gpu_mem.py`).
 - `conda_post_solves` → `CondaPostSolve` → compatibility VRAM refusal (`vram_gate.py`).
 - `conda_subcommands` → `CondaSubcommand` → the `conda model` verb (`subcommand.py`).
-- `conda_pre_transaction_actions` → `CondaPreTransactionAction` → optional prefetch (`prefetch.py`).
+- `conda_pre_transaction_actions` → `CondaPreTransactionAction` → lazy-weight notices by default;
+  best-effort prefetch only with `CONDA_MODEL_PREFETCH=1`, skipped offline (`prefetch.py`).
 - `conda_post_commands` → `CondaPostCommand` → automatic cache GC (`gc.py`).
 
 `__gpu_mem` comes from NVML on NVIDIA systems and native Metal on Apple Silicon. If neither detector
@@ -424,8 +571,9 @@ present, conda-libmamba-solver 26.7 and newer enforce model constraints natively
 before 26.7 and the classic solver use the post-solve compatibility check. Every linked model is
 checked against its new floor, including same-name updates.
 
-Dispatch always uses the pointer's explicit `engine`. It never chooses a replacement. Non-text `run`
-paths require a supported task and engine pair. `serve` accepts text-generation pointers only.
+Dispatch always uses the pointer's explicit `engine`. It never chooses a replacement. `run`, `chat`,
+and `decide` select supported task modes from the descriptor; `serve` requires an entry exactly
+matching the pointer's task and, for decisions, the additional safety metadata described above.
 
 Every engine package depends on `conda-model-runtime`, so the dispatch code is always importable
 whether or not the plugin is installed. That's what lets the exact same packages run under

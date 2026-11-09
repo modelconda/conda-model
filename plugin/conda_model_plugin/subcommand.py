@@ -7,42 +7,42 @@ installed model pointers and hand execution to the declared engine.
 from __future__ import annotations
 
 import glob
+import json
 import os
 import stat
 import sys
+from argparse import SUPPRESS
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from conda_model_runtime import dispatch
-from conda_model_runtime.dispatch import (  # re-exported so callers/tests keep importing them here
-    _ENGINE_CHAT,
-    _ENGINE_RUNNERS,
-    _ENGINE_SERVERS,
-    _TASK_RUNNERS,
+from conda_model_runtime.dispatch import (
+    _chat_handler_for,
     _find_gguf_pair,
     _run_handler_for,
-    _serve_handler_for,
     _strip_llama_cli_banner,
+    serve_model,
 )
+from conda_model_runtime.engine_descriptor import (
+    check_serve_auth,
+    has_serve_path,
+    serve_entry,
+)
+from conda_model_runtime.exceptions import AppError, EngineDescriptorError
+from conda_model_runtime.inventory import inventory
 
 if TYPE_CHECKING:
     import argparse
 
 __all__ = (
-    "_ENGINE_CHAT",
-    "_ENGINE_RUNNERS",
-    "_ENGINE_SERVERS",
-    "_TASK_RUNNERS",
+    "_chat_handler_for",
     "_find_gguf_pair",
     "_run_handler_for",
-    "_serve_handler_for",
     "_strip_llama_cli_banner",
+    "has_serve_path",
+    "serve_entry",
+    "serve_model",
 )
-
-# The engine->argv hand-off (run/chat/serve) lives in the conda-free `conda_model_runtime.dispatch`
-# so the plugin and the manager-neutral `cm` CLI share ONE implementation and cannot drift.
-# Diagnostics from those handlers should name the verb the user typed on THIS side -- `conda model`.
-dispatch.MSG_PREFIX = "conda model"
 
 
 def _pointer_dir(ptr: dict) -> str:
@@ -98,6 +98,7 @@ def _ensure_weights(ptr: dict, *, full_verify: bool = False) -> str | None:
     try:
         return ensure_weights(
             p,
+            progress_prefix="conda model",
             full_verify=full_verify,
             on_verify=verifying,
             before_fetch=line.clear,
@@ -338,9 +339,17 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     )
 
     p_list = sub.add_parser(
-        "list", help="list installed models in the target environment"
+        "list",
+        help="list installed models in the target environment",
+        allow_abbrev=False,
     )
     _add_target(p_list)
+    p_list.add_argument(
+        "--json",
+        action="store_true",
+        default=SUPPRESS,
+        help="print the versioned installed-model inventory",
+    )
 
     p_info = sub.add_parser(
         "info", help="show the conda-model.json pointer for a model"
@@ -363,6 +372,8 @@ def _load_pointers(prefix: str) -> dict[str, dict]:
     base = Path(prefix) / "share" / "conda-model"
     out: dict[str, dict] = {}
     for path in sorted(glob.glob(str(base / "*" / "conda-model.json"))):
+        if Path(path).parent.name.casefold() == "engines":
+            continue
         try:
             ptr = load_pointer(path)
         except (OSError, ValueError):
@@ -391,7 +402,23 @@ def _cmd_search(
     return search.search(term, channels, platform)
 
 
-def _cmd_list(prefix: str) -> int:
+def _cmd_list(prefix: str, *, as_json: bool = False) -> int:
+    if as_json:
+        try:
+            result = inventory(prefix)
+        except AppError as exc:
+            _err(
+                f"conda model list: could not read installed models in {prefix}: {exc}"
+            )
+            return 1
+        except OSError:
+            _err(
+                f"conda model list: could not read installed models in {prefix}; "
+                "check that the environment is accessible and you have permission to read it."
+            )
+            return 1
+        print(json.dumps(result))
+        return 0
     pointers = _load_pointers(prefix)
     if not pointers:
         _err(f"conda model: no models installed in {prefix}")
@@ -471,6 +498,7 @@ def _cmd_fetch(prefix: str, models: list[str]) -> int:
     loudly rather than deferring the failure to run time. Uses the SAME check-first `_ensure_weights`
     the run path uses, so it downloads nothing for already-present weights and for gate/solve-only
     models -- but it re-hashes present files in full (`full_verify`), ignoring verification stamps."""
+    dispatch.MSG_PREFIX = "conda model"
     pointers = _load_pointers(prefix)
     if models:
         targets = {}
@@ -520,6 +548,7 @@ def _cmd_run(
 
     `extra` is the verbatim list of tokens the user placed after `--` (see `_split_passthrough`); it is
     forwarded to the engine's own binary so native flags (`--temp`, `-c`, `-ngl`, ...) work unchanged."""
+    dispatch.MSG_PREFIX = "conda model"
     extra = extra or []
     ptr = _resolve_model(model, _load_pointers(prefix))
     if ptr is None:
@@ -531,7 +560,11 @@ def _cmd_run(
     # reach the weights-present check below.
     engine = ptr.get("engine", "")
     task = ptr.get("task", "text-generation")
-    handler = _run_handler_for(ptr)
+    try:
+        handler = _run_handler_for(ptr, prefix)
+    except EngineDescriptorError as exc:
+        _err(f"conda model: {exc}")
+        return 1
     if handler is None:
         _err(
             f"conda model: '{model}' ({task} on '{engine}') is solve/gate-only in this POC."
@@ -633,13 +666,15 @@ def _cmd_decide(
 
     Same order as `run`: resolve the handler, validate the request (no download for a typo), then
     materialize the weights and hand off."""
-    from conda_model_runtime import decision
+    from conda_model_runtime import decision, llama_server
     from conda_model_runtime.exceptions import (
+        DecisionEngineArgsError,
         DecisionEngineError,
         DecisionRequestError,
         DecisionResponseError,
     )
 
+    dispatch.MSG_PREFIX = "conda model"
     ptr = _resolve_model(model, _load_pointers(prefix))
     if ptr is None:
         return 1
@@ -649,16 +684,24 @@ def _cmd_decide(
         _err(f"conda model decide: '{model}' is a {task} model, not a decision model.")
         _err(f'  usage:  conda model run {model} "your prompt"')
         return 2
-    handler = _run_handler_for(ptr)
+    try:
+        handler = _run_handler_for(ptr, prefix)
+    except EngineDescriptorError as exc:
+        _err(f"conda model: {exc}")
+        return 1
     if handler is None:
         _err(
-            f"conda model: '{model}' (decision on '{engine}') is solve/gate-only in this POC."
+            f"conda model: '{model}' (decision on '{engine}') has no decision run path here."
         )
-        _err("  Decisions are wired for laya-engine and llamacpp-engine.")
         return 1
     try:
         request = decision.request_from_args(args, state)
-        decision.check_limits(request, engine)
+        decision.check_limits(
+            request,
+            "systemone-server"
+            if handler is dispatch._run_llamacpp_decision
+            else "python",
+        )
     except DecisionRequestError as exc:
         _err(f"conda model decide: {exc}")
         _err(
@@ -675,12 +718,30 @@ def _cmd_decide(
     as_json = bool(
         getattr(args, "decision_json", False) or getattr(args, "json", False) is True
     )
+    pointer_path = ptr.get("_pointer_path") or os.path.join(
+        prefix, "share", "conda-model", model, "conda-model.json"
+    )
     try:
+        if handler is dispatch._run_llamacpp_decision:
+            try:
+                llama_server.check_decision_engine_args(
+                    weights, ptr.get("engine_args", [])
+                )
+            except DecisionEngineArgsError as exc:
+                raise DecisionEngineArgsError(
+                    f"{pointer_path}: {exc}",
+                    pointer_path=pointer_path,
+                    field=exc.field,
+                ) from exc
+            except DecisionEngineError as exc:
+                raise DecisionEngineError(
+                    f"{pointer_path}: {exc}", context={"pointer_path": pointer_path}
+                ) from exc
         return handler(
             prefix,
             weights,
             request,
-            extra or [],
+            [*ptr.get("engine_args", []), *(extra or [])],
             as_json=as_json,
             model=ptr.get("model_id", model),
         )
@@ -701,6 +762,7 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
     the silent divergence the old dual-mode `run` produced.
 
     `extra` is the verbatim post-`--` token list, forwarded to the engine's REPL binary."""
+    dispatch.MSG_PREFIX = "conda model"
     extra = extra or []
     ptr = _resolve_model(model, _load_pointers(prefix))
     if ptr is None:
@@ -709,11 +771,19 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
     engine = ptr.get("engine", "")
     task = ptr.get("task", "text-generation")
     if task == "decision":
+        try:
+            entry = serve_entry(prefix, ptr)
+        except EngineDescriptorError as exc:
+            _err(f"conda model chat: {exc}")
+            entry = None
         _err(
             f"conda model chat: '{model}' is a decision model -- there's no chat mode."
         )
         _err(f'  one-shot:  conda model decide {model} "state" --choice ID=a,b,c')
-        _err(f"  endpoint:  conda model serve  {model}     (POST /v1/systemone)")
+        if entry is not None:
+            _err(
+                f"  endpoint:  conda model serve  {model}     (POST {entry['endpoint']})"
+            )
         return 2
     if task == dispatch.TEXT_TO_IMAGE:
         _err(
@@ -728,11 +798,20 @@ def _cmd_chat(prefix: str, model: str, extra: list[str] | None = None) -> int:
         _err(f"  usage:  conda model run {model} {flag} <file>")
         return 2
 
-    handler = _ENGINE_CHAT.get(engine)
+    try:
+        handler = _chat_handler_for(ptr, prefix)
+    except EngineDescriptorError as exc:
+        _err(f"conda model chat: {exc}")
+        return 1
     if handler is None:
+        try:
+            can_serve = has_serve_path(prefix, ptr)
+        except EngineDescriptorError as exc:
+            _err(f"conda model chat: {exc}")
+            return 1
         _err(f"conda model chat: the '{engine}' engine has no interactive REPL.")
         _err(f'  one-shot:  conda model run   {model} "your prompt"')
-        if _serve_handler_for(ptr) is not None:
+        if can_serve:
             _err(
                 f"  endpoint:  conda model serve {model}     (then use any OpenAI client)"
             )
@@ -755,17 +834,12 @@ def _cmd_serve(
     api_key: str | None,
     extra: list[str] | None = None,
 ) -> int:
-    """Start the resolved engine's OpenAI-compatible HTTP server for `model`, in the foreground.
+    """Start the model's descriptor-declared HTTP server in the foreground.
 
-    Same resolve->dispatch->hand-off shape as `run`, but the target binary is the engine's own
-    server (`llama-server` / `mlx_lm.server`) instead of its one-shot generate CLI. This crosses the
-    former "no inference-server lifecycle" scope line on purpose (see spec/09_why_conda_model.md): the
-    endpoint is the standard way to wire a local model into an app/SDK, and both engines already ship
-    the server, so it stays a thin hand-off -- we run it in the foreground (Ctrl-C stops it) and
-    manage no daemon or persistent state ourselves.
-
-    `extra` is the verbatim post-`--` token list, forwarded to the engine's server binary (e.g.
-    `-c 8192`, `--parallel 4` for llama-server)."""
+    Resolve the serve entry before materializing weights, then use the shared runtime hand-off.
+    ``extra`` is the verbatim post-``--`` token list, forwarded when the descriptor allows it.
+    """
+    dispatch.MSG_PREFIX = "conda model"
     extra = extra or []
     ptr = _resolve_model(model, _load_pointers(prefix))
     if ptr is None:
@@ -773,8 +847,12 @@ def _cmd_serve(
 
     task = ptr.get("task", "text-generation")
     engine = ptr.get("engine", "")
-    handler = _serve_handler_for(ptr)
-    if handler is None:
+    try:
+        entry = serve_entry(prefix, ptr)
+    except EngineDescriptorError as exc:
+        _err(f"conda model serve: {exc}")
+        return 1
+    if entry is None:
         _err(
             f"conda model: '{model}' ({task} on '{engine}') has no serve path in this POC."
         )
@@ -789,7 +867,12 @@ def _cmd_serve(
         _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
-    weights = _ensure_weights(ptr)  # lazy, check-first materialization on first use
+    try:
+        check_serve_auth(ptr, entry, api_key)
+    except EngineDescriptorError as exc:
+        _err(f"conda model serve: {exc}")
+        return 1
+    weights = _ensure_weights(ptr)
     if not weights:
         if weights is not None:
             _err(f"conda model: model '{model}' declares no runnable weights")
@@ -798,8 +881,8 @@ def _cmd_serve(
     from conda_model_runtime.exceptions import DecisionEngineError
 
     try:
-        return handler(prefix, weights, host, port, api_key, extra)
-    except DecisionEngineError as exc:
+        return dispatch.serve_model(prefix, ptr, host, port, api_key, extra)
+    except (DecisionEngineError, EngineDescriptorError) as exc:
         _err(f"conda model serve: {exc}")
         return 1
 
@@ -819,6 +902,7 @@ def _split_passthrough() -> list[str]:
 
 
 def execute(args: argparse.Namespace) -> int:
+    dispatch.MSG_PREFIX = "conda model"
     if not getattr(args, "cmd", None):
         _err(
             "usage: conda model {search,install,fetch,run,decide,chat,serve,list,info} ...  "
@@ -838,7 +922,7 @@ def execute(args: argparse.Namespace) -> int:
     if args.cmd == "fetch":
         return _cmd_fetch(prefix, list(getattr(args, "models", []) or []))
     if args.cmd == "list":
-        return _cmd_list(prefix)
+        return _cmd_list(prefix, as_json=getattr(args, "json", False) is True)
     if args.cmd == "info":
         return _cmd_info(prefix, args.model)
     if args.cmd == "run":

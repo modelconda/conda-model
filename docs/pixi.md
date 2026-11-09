@@ -19,6 +19,12 @@ Two mechanisms were originally conda-only. Both were reworked so a plain `pixi a
   package, which fetches lazily on first use. So the pointer lands as ordinary package content and
   weights materialize on the first run.
 
+Lazy fetching is also the default under conda: a normal model install adds the pointer without
+fetching weights. With the conda plugin, `CONDA_MODEL_PREFETCH=1` opts into install-time prefetch;
+only the exact value `"1"` enables it, while unset or any other value leaves it off. Conda offline
+mode skips prefetch even with opt-in, and its failures never abort installation. Pixi and mamba do
+not run that hook; use `cm fetch` to prepare weights explicitly.
+
 `conda-model-runtime` ships the `cm` command, which mirrors the overlapping plugin verbs using the
 *same* shared dispatch code. So a one-line task alias reads exactly like the conda side:
 
@@ -37,15 +43,21 @@ pixi add qwen2.5-0.5b                           # solve succeeds (VRAM floor is 
 pixi run model run  qwen2.5-0.5b "What is conda?"    # lazy-fetches, then generates
 pixi run model chat qwen2.5-0.5b                     # interactive REPL
 pixi run model serve qwen2.5-0.5b --port 8080        # OpenAI-compatible endpoint
+pixi run model list --json
 ```
 
-The `cm` CLI supports `run`, `chat`, `serve`, `fetch`, and `gc`. It omits `list`/`info`/`search`.
-Discovery and introspection stay with pixi (see below).
+The `cm` CLI supports `list`, `run`, `chat`, `decide`, `serve`, `fetch`, and `gc`. It omits
+`info`/`search`. Use `cm list` for installed model names or `cm list --json` for the
+[installed-model inventory](reference/commands.md#installed-model-inventory). Channel discovery and
+full pointer inspection stay with pixi (see below). Descriptor-driven `serve` reads the descriptor
+installed by the engine package; `run`, `chat`, and `decide` continue to use the shared runtime
+dispatch code.
 
 ## Prefetch in CI with `fetch`
 
-`run`/`chat`/`serve` fetch weights lazily on first use, which is unsuitable for CI because it puts a multi-GB
-download on the critical path of the first request and hides a broken/offline fetch until then.
+`run`/`chat`/`serve`/`decide` fetch weights lazily on first use, which is unsuitable for CI because it
+puts a multi-GB download on the critical path of the first request and hides a broken/offline fetch
+until then.
 `fetch` downloads and verifies weights **now**, as an explicit, cacheable step:
 
 ```bash
