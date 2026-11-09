@@ -60,7 +60,9 @@ Silicon) as a solvable fact.
 context length, and KV-cache size, none of which a single `>=N` captures. It reliably catches the
 gross mismatch ("40 GB-class stack on an 8 GB card") when capacity is reported
 and the check completes successfully. It is not a right-sizing tool. An absent
-report or an internal compatibility-check failure does not block installation.
+report or an internal compatibility-check failure does not block installation. The
+{download}`draft __gpu_mem CEP <../spec/ceps/cep-XXXX-gpu-mem-virtual-package.md>` defines the portable
+virtual-package semantics.
 
 For AirLLM builds, `__gpu_mem` means something different: a **per-layer** floor. AirLLM streams
 one decoder layer at a time from disk, so `llama-3.3-70b[build=safetensors_*]` declares
@@ -232,7 +234,10 @@ ecosystems. Platform differences come from placeholders and prefix-local executa
 The canonical machine-readable contract is the repo-root
 [engine descriptor JSON Schema](../schemas/conda-model-engine.v1.schema.json). It validates the
 conda-model extensions as well as the proposed portable fields; cross-field serve safety checks remain
-in the runtime.
+in the runtime. The
+{download}`draft engine-descriptor CEP <../spec/ceps/cep-XXXX-model-engine-descriptors.md>` specifies the
+portable behavior, and the {download}`draft pointer CEP <../spec/ceps/cep-XXXX-model-pointer-files.md>` defines
+`engine_args` and `source_purl`.
 
 #### Runtime and engine version skew
 
@@ -296,7 +301,9 @@ Prefetch is a best-effort optimization: its failures never abort installation. T
 
 Without opt-in, online, non-quiet installs may print an advisory notice for models with pending
 weights. The notice checks file type and size without hashing cached blobs; verification still
-happens before use.
+happens before use. The
+{download}`draft weights-client-behavior CEP <../spec/ceps/cep-XXXX-model-weights-client-behavior.md>`
+specifies lazy installation, opt-in prefetch, verification, cache ownership, and cleanup.
 
 Downloads use unique staging files and are published atomically. Concurrent downloads of the same
 digest converge on one verified cache entry. Completed files from a partial multi-file download stay
