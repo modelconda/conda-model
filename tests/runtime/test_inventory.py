@@ -558,7 +558,10 @@ def test_gc_never_reaps_reserved_engine_directory_contents(
     prefix = tmp_path / "prefix"
     descriptor = _descriptor(prefix)
     if reserved_name != "engines":
-        descriptor.parent.parent.rename(descriptor.parent.parent.parent / reserved_name)
+        engines = descriptor.parent.parent.rename(
+            descriptor.parent.parent.parent / reserved_name
+        )
+        descriptor = engines / descriptor.parent.name / descriptor.name
     descriptor_bytes = descriptor.read_bytes()
     engines = descriptor.parent.parent
     cache = Path(paths.prepare_cache_dir(str(prefix)))
@@ -594,7 +597,10 @@ def test_gc_live_pointer_scan_skips_reserved_engines_in_every_environment(
     }
     descriptor = _descriptor(candidates[location])
     if reserved_name != "engines":
-        descriptor.parent.parent.rename(descriptor.parent.parent.parent / reserved_name)
+        engines = descriptor.parent.parent.rename(
+            descriptor.parent.parent.parent / reserved_name
+        )
+        descriptor = engines / descriptor.parent.name / descriptor.name
     reserved_pointer = descriptor.parent.parent / "conda-model.json"
     reserved_pointer.write_text(json.dumps(_pointer()), encoding="utf-8")
     cache = Path(paths.prepare_cache_dir(str(prefix)))

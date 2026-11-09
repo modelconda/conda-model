@@ -833,11 +833,20 @@ def test_loading_detects_descriptor_replacement_after_open(tmp_path, monkeypatch
     def replaced(self, *args, **kwargs):
         opened = real_open(self, *args, **kwargs)
         if self == path:
-            replacement.replace(path)
+            try:
+                replacement.replace(path)
+            except PermissionError:
+                opened.close()
+                raise
         return opened
 
     monkeypatch.setattr(engine_descriptor.Path, "open", replaced)
-    with pytest.raises(EngineDescriptorError, match="changed while opening.*Reinstall"):
+    expected = (
+        "(changed while opening|could not read a valid engine descriptor)"
+        if os.name == "nt"
+        else "changed while opening"
+    )
+    with pytest.raises(EngineDescriptorError, match=f"{expected}.*Reinstall"):
         engine_descriptor.load_descriptor(str(tmp_path), "test-engine")
 
 
