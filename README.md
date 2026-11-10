@@ -380,6 +380,14 @@ Hardware constraints remain ordinary package metadata without the plugin. The pl
 `__gpu_mem` capacity fact and compatibility check. The canonical Qwen package declares no VRAM floor
 because it can run on CPU.
 
+## Serve several models
+
+The `model-swap` example reads the installed inventory and engine descriptors to generate a
+llama-swap configuration without a hand-written model list. It serves OpenAI-protocol models on
+Unix from the main channel; conda-forge availability is tracked in
+[#79](https://github.com/modelconda/conda-model/issues/79). See
+[serve many models](docs/how-to/serve-many-models.md) for installation, policy and limitations.
+
 ## Standalone doc-summarizer executable
 
 The canonical `doc-summarizer` application can also be delivered as one executable. The embedded
