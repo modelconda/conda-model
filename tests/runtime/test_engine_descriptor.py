@@ -47,6 +47,27 @@ def _descriptor(**overrides) -> dict:
     return descriptor
 
 
+@pytest.mark.parametrize(
+    "value,valid",
+    [
+        ("${WEIGHTS}", True),
+        ("${MODEL_ID}", True),
+        ("default_model", True),
+        ("${HOST}", False),
+        ("prefix${WEIGHTS}", False),
+        ("", False),
+        (42, False),
+    ],
+)
+def test_request_model_schema(value, valid):
+    import jsonschema
+
+    schema = json.loads(SCHEMA_PATH.read_text())
+    descriptor = _descriptor(serve={"text-generation": _entry(request_model=value)})
+    assert jsonschema.Draft202012Validator(schema).is_valid(descriptor) is valid
+    assert engine_descriptor.validate_descriptor(descriptor) == descriptor
+
+
 def _pointer(engine: str = "test-engine", **overrides) -> dict:
     pointer = {
         "schema_version": 2,
