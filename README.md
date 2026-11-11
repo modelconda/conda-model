@@ -382,11 +382,11 @@ because it can run on CPU.
 
 ## Serve several models
 
-The `model-swap` example reads the installed inventory and engine descriptors to generate a
-llama-swap configuration without a hand-written model list. It serves OpenAI-protocol models on
-Unix from the main channel; conda-forge availability is tracked in
-[#79](https://github.com/modelconda/conda-model/issues/79). See
-[serve many models](docs/how-to/serve-many-models.md) for installation, policy and limitations.
+Use llama-swap to route between separate engine servers, or llama.cpp's router for compatible
+llama.cpp models. The `model-swap` reference implementation generates a llama-swap configuration
+from installed models; it is one example integration, not a required interface. A model-less
+`conda model serve` hand-off to the llama.cpp router is proposed but not implemented ([#83](https://github.com/modelconda/conda-model/issues/83)).
+See [serve many models](docs/how-to/serve-many-models.md) for the available example and its limitations.
 
 ## Standalone doc-summarizer executable
 
