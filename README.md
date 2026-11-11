@@ -93,7 +93,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1122  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1123  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -106,7 +106,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1122
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1123
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.6.0-...
 ```
@@ -192,7 +192,7 @@ the interim `laya-engine` (Laya's reference runtime) on CPU, MPS or CUDA, on eve
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1109
+  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1110
   laya-engine       channel::laya-engine-0.1.0-h9
   conda-model-laya  channel::conda-model-laya-0.1.0-py_7
   laya              channel::laya-0.3.23-py_2
@@ -221,8 +221,8 @@ llama.cpp 0.6.0's own `llama-server`. They matched the interim build on a fixed 
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "laya-en-421m[build=gguf_*]"
-  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_109
-  llamacpp-engine   channel::llamacpp-engine-0.3.0-h15
+  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_110
+  llamacpp-engine   channel::llamacpp-engine-0.3.0-h16
   llama.cpp         pkgs/main::llama.cpp-0.6.0-...
 $ conda model decide laya-en-421m "Customer: I was charged twice for my order and nobody answers the phone." \
     --choice department=billing,technical,shipping --score "urgency=can wait,this week,today,right now"
