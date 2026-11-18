@@ -42,9 +42,11 @@ that mutex. A direct build selection such as `qwen2.5-7b[build=gptq_*]` selects 
 representation without adding the mutex.
 
 The pointer's `task` selects the runtime operation after installation. GGUF text and vision models
-use llama.cpp, while the Whisper `ggml` model uses whisper.cpp. On the main channel,
-whisper.cpp 1.9.5 links the same shared `libllama` as llama.cpp 0.6.0, so Whisper and llama.cpp
-models can share an environment. conda-forge's whisper.cpp (1.9.3) still vendors ggml and
+use llama.cpp, while the Whisper `ggml` model uses whisper.cpp. On the main channel, whisper.cpp
+1.9.5 build 0 links the same shared `libllama` as llama.cpp 0.6.0, so Whisper and llama.cpp models
+can share an environment. A Whisper-only solve selects the newer build 1, which links `libllama`
+0.9.0; when a llama.cpp model is in the same solve, the solver selects build 0 instead.
+conda-forge's whisper.cpp (1.9.3) still vendors ggml and
 constrains llama.cpp away, so on the forge channel those engines require separate environments,
 even without the format mutex.
 
