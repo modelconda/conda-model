@@ -46,12 +46,20 @@ report-writer = { path = "apps/report-writer", editable = true }
 [tool.pixi.feature.dev.dependencies]
 pytest = ">=8"
 ruff = ">=0.9"
+jsonschema = ">=4"
+pyyaml = "*"
+
+[tool.pixi.feature.dev.target.linux-64.dependencies]
+llama-swap = "==262"
+
+[tool.pixi.feature.dev.target.osx-arm64.dependencies]
+llama-swap = "==262"
 
 [tool.pixi.feature.dev.tasks]
 test = { cmd = "pytest", description = "Run focused tests" }
-lint = { cmd = "ruff check apps/doc-summarizer apps/report-writer runtime plugin engines tests docs/conf.py scripts/check_private_pages.py scripts/build_recipes.py scripts/make_hf_pointer.py scripts/parity.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Check Python source" }
-format = { cmd = "ruff format apps/doc-summarizer apps/report-writer runtime plugin engines tests scripts/build_recipes.py scripts/make_hf_pointer.py scripts/parity.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Format Python source" }
-format-check = { cmd = "ruff format --check apps/doc-summarizer apps/report-writer runtime plugin engines tests docs/conf.py scripts/check_private_pages.py scripts/build_recipes.py scripts/make_hf_pointer.py scripts/parity.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py", description = "Check Python formatting" }
+lint = { cmd = "ruff check apps/doc-summarizer apps/report-writer apps/model-swap runtime plugin engines tests docs/conf.py scripts/check_private_pages.py scripts/build_recipes.py scripts/make_hf_pointer.py scripts/parity.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py scripts/decision_engine_args.py", description = "Check Python source" }
+format = { cmd = "ruff format apps/doc-summarizer apps/report-writer apps/model-swap runtime plugin engines tests scripts/build_recipes.py scripts/make_hf_pointer.py scripts/parity.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py scripts/decision_engine_args.py", description = "Format Python source" }
+format-check = { cmd = "ruff format --check apps/doc-summarizer apps/report-writer apps/model-swap runtime plugin engines tests docs/conf.py scripts/check_private_pages.py scripts/build_recipes.py scripts/make_hf_pointer.py scripts/parity.py scripts/test_mlx.py scripts/test_recipe_metadata.py scripts/test_recipes.py scripts/test_standalone.py scripts/decision_engine_args.py", description = "Check Python formatting" }
 check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
 
 [tool.pixi.feature.compat310.dependencies]

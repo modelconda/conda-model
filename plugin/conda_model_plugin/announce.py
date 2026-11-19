@@ -15,11 +15,16 @@ package's own payload. A package without exactly one pointer contributes nothing
 from __future__ import annotations
 
 import glob
+import logging
 import os
+import stat
 
 from conda.core.package_cache_data import PackageCacheData
+from conda.exceptions import CondaError
 
 from . import fetch
+
+log = logging.getLogger(__name__)
 
 
 def _metadata_for(prec) -> dict | None:
@@ -28,7 +33,10 @@ def _metadata_for(prec) -> dict | None:
 
     try:
         entry = PackageCacheData.get_entry_to_link(prec)
-    except Exception:
+    except (CondaError, OSError):
+        log.debug(
+            "conda-model: skipping unavailable package cache entry", exc_info=True
+        )
         return None
     if entry is None:
         return None
@@ -46,10 +54,21 @@ def _metadata_for(prec) -> dict | None:
     try:
         return load_pointer(pointers[0])
     except (OSError, ValueError):
+        log.debug("conda-model: skipping unavailable model pointer", exc_info=True)
         return None
 
 
-def pending_downloads(link_precs, root: str | None = None) -> list[dict]:
+def _size_matches(path: str, size_bytes: int) -> bool:
+    try:
+        entry = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(entry.st_mode) and entry.st_size == size_bytes
+
+
+def pending_downloads(
+    link_precs, root: str | None = None, *, verify: bool = True
+) -> list[dict]:
     """Per-FILE fetch descriptors for to-link packages whose LFS weights are absent from the cache.
 
     Each returned dict is ``{model_id, filename, source_url, source_sha256, size_bytes}`` for one
@@ -64,10 +83,14 @@ def pending_downloads(link_precs, root: str | None = None) -> list[dict]:
         for f in meta["files"]:
             sha = f["source_sha256"]
             cached = fetch.cached_path(sha, root, f.get("filename"))
-            if fetch.cache_is_owned(root) and fetch.file_matches(
-                cached, sha, f["size_bytes"]
-            ):
-                continue  # already cached -> nothing to announce
+            if fetch.cache_is_owned(root):
+                present = (
+                    fetch.file_matches(cached, sha, f["size_bytes"])
+                    if verify
+                    else _size_matches(cached, f["size_bytes"])
+                )
+                if present:
+                    continue
             out.append(
                 {
                     "model_id": mid,

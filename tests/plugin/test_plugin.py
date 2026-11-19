@@ -148,28 +148,34 @@ def test_non_finite_vram_override_is_ignored(monkeypatch):
     assert gpu_mem.detect_vram_gib() is None
 
 
-def test_run_dispatch_requires_declared_task_and_engine_pair():
+def test_run_dispatch_requires_declared_task_and_engine_pair(tmp_path):
+    for engine in ("llamacpp-engine", "whispercpp-engine"):
+        source = ROOT / "recipes" / engine / "conda-model-engine.json"
+        target = tmp_path / "share" / "conda-model" / "engines" / engine / source.name
+        target.parent.mkdir(parents=True)
+        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    prefix = str(tmp_path)
     assert (
         dispatch._run_handler_for(
-            {"task": "speech-to-text", "engine": "llamacpp-engine"}
+            {"task": "speech-to-text", "engine": "llamacpp-engine"}, prefix
         )
         is None
     )
     assert (
         dispatch._run_handler_for(
-            {"task": "image-text-to-text", "engine": "whispercpp-engine"}
+            {"task": "image-text-to-text", "engine": "whispercpp-engine"}, prefix
         )
         is None
     )
     assert (
         dispatch._run_handler_for(
-            {"task": "speech-to-text", "engine": "whispercpp-engine"}
+            {"task": "speech-to-text", "engine": "whispercpp-engine"}, prefix
         )
         is dispatch._run_whispercpp
     )
     assert (
         dispatch._run_handler_for(
-            {"task": "image-text-to-text", "engine": "llamacpp-engine"}
+            {"task": "image-text-to-text", "engine": "llamacpp-engine"}, prefix
         )
         is dispatch._run_llamacpp_mtmd
     )
@@ -203,13 +209,19 @@ def test_runtime_rejects_non_text_serve_before_materialization(monkeypatch):
     assert cli._cmd_serve("/prefix", "vision", "127.0.0.1", "8080", None, []) == 1
 
 
-def test_runtime_text_dispatch_does_not_import_conda_or_plugin():
-    code = """
+def test_runtime_text_dispatch_does_not_import_conda_or_plugin(tmp_path):
+    source = ROOT / "recipes" / "llamacpp-engine" / "conda-model-engine.json"
+    target = (
+        tmp_path / "share" / "conda-model" / "engines" / "llamacpp-engine" / source.name
+    )
+    target.parent.mkdir(parents=True)
+    target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    code = f"""
 import sys
 from conda_model_runtime import dispatch
 
 handler = dispatch._run_handler_for(
-    {"task": "text-generation", "engine": "llamacpp-engine"}
+    {{"task": "text-generation", "engine": "llamacpp-engine"}}, {str(tmp_path)!r}
 )
 assert handler is not None
 assert "conda" not in sys.modules
@@ -296,7 +308,9 @@ def test_runtime_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
         "ensure_weights",
         lambda *args, full_verify, **kwargs: seen.append(full_verify) or "/w",
     )
-    monkeypatch.setattr(cli.dispatch, "_run_handler_for", lambda ptr: lambda *args: 0)
+    monkeypatch.setattr(
+        cli.dispatch, "_run_handler_for", lambda ptr, prefix: lambda *args: 0
+    )
 
     assert cli._cmd_fetch("/prefix", ["model"]) == 0
     assert cli._cmd_run("/prefix", "model", "hi", []) == 0
@@ -315,7 +329,9 @@ def test_plugin_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
         "ensure_weights",
         lambda path, *, full_verify, **kwargs: seen.append(full_verify) or "/w",
     )
-    monkeypatch.setattr(subcommand, "_run_handler_for", lambda ptr: lambda *a: 0)
+    monkeypatch.setattr(
+        subcommand, "_run_handler_for", lambda ptr, prefix: lambda *a: 0
+    )
 
     assert subcommand._cmd_fetch("/prefix", ["model"]) == 0
     assert subcommand._cmd_run("/prefix", "model", text="hi") == 0
@@ -328,11 +344,9 @@ def test_plugin_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
         (dispatch._run_llamacpp, ("/w", "a\x00b")),
         (dispatch._run_mlx, ("/w", "a\x00b")),
         (dispatch._run_vllm, ("/w", "a\x00b")),
-        (dispatch._run_airllm, ("/w", "a\x00b")),
         (dispatch._run_llamacpp_mtmd, ("/w", "/img.png", "a\x00b")),
-        (dispatch._run_diffusers, ("/w", "a\x00b")),
     ],
-    ids=["llamacpp", "mlx", "vllm", "airllm", "mtmd", "diffusers"],
+    ids=["llamacpp", "mlx", "vllm", "mtmd"],
 )
 def test_prompt_with_nul_raises_typed_error_before_exec(monkeypatch, handler, args):
     from conda_model_runtime.exceptions import InvalidPromptError
@@ -355,7 +369,7 @@ def test_runtime_run_reports_invalid_prompt(monkeypatch, tmp_path, capsys):
     def handler(*args):
         raise InvalidPromptError("llama.cpp")
 
-    monkeypatch.setattr(cli.dispatch, "_run_handler_for", lambda ptr: handler)
+    monkeypatch.setattr(cli.dispatch, "_run_handler_for", lambda ptr, prefix: handler)
 
     assert cli._cmd_run("/prefix", "model", "hi", []) == 2
     assert "cm run: the prompt contains a NUL byte" in capsys.readouterr().err
@@ -373,7 +387,7 @@ def test_plugin_run_reports_invalid_prompt(monkeypatch, tmp_path, capsys):
     def handler(*args):
         raise InvalidPromptError("llama.cpp")
 
-    monkeypatch.setattr(subcommand, "_run_handler_for", lambda ptr: handler)
+    monkeypatch.setattr(subcommand, "_run_handler_for", lambda ptr, prefix: handler)
 
     assert subcommand._cmd_run("/prefix", "model", text="hi") == 2
     assert "conda model run: the prompt contains a NUL byte" in capsys.readouterr().err
