@@ -773,7 +773,7 @@ def test_runtime_does_not_dispatch_after_materialization_failure(monkeypatch):
     monkeypatch.setattr(
         cli.dispatch,
         "_run_handler_for",
-        lambda ptr: lambda *args: calls.append(args) or 0,
+        lambda ptr, prefix: lambda *args: calls.append(args) or 0,
     )
 
     assert cli._cmd_run("/prefix", "example-model", "hello", []) == 1
@@ -790,7 +790,7 @@ def test_runtime_does_not_dispatch_runnable_pointer_without_files(monkeypatch):
     monkeypatch.setattr(
         cli.dispatch,
         "_run_handler_for",
-        lambda ptr: lambda *args: calls.append(args) or 0,
+        lambda ptr, prefix: lambda *args: calls.append(args) or 0,
     )
 
     assert cli._cmd_run("/prefix", "example-model", "hello", []) == 1
@@ -810,7 +810,7 @@ def test_plugin_does_not_dispatch_runnable_pointer_without_files(monkeypatch):
     monkeypatch.setattr(
         subcommand,
         "_run_handler_for",
-        lambda ptr: lambda *args: calls.append(args) or 0,
+        lambda ptr, prefix: lambda *args: calls.append(args) or 0,
     )
 
     assert subcommand._cmd_run("/prefix", "example-model", text="hello") == 1
@@ -851,7 +851,114 @@ def test_pending_downloads_repairs_corrupt_cache(tmp_path, monkeypatch):
     assert announce.pending_downloads([object()], root) == []
 
 
+@pytest.mark.parametrize(
+    ("state", "pending"),
+    [
+        ("missing", True),
+        ("valid", False),
+        ("corrupt-same-size", False),
+        ("wrong-size", True),
+        ("directory", True),
+        ("symlink", True),
+    ],
+)
+def test_pending_downloads_size_only_never_hashes(
+    tmp_path, monkeypatch, state, pending
+):
+    payload = b"verified"
+    file = _file("model.gguf", payload)
+    pointer = _pointer([file])
+    monkeypatch.setattr(announce, "_metadata_for", lambda _prec: pointer)
+    root = str(tmp_path / "root")
+    paths.prepare_cache_dir(root)
+    cached = Path(paths.cached_path(file["source_sha256"], root, file["filename"]))
+    if state == "valid":
+        cached.write_bytes(payload)
+    elif state == "corrupt-same-size":
+        cached.write_bytes(b"badbytes")
+    elif state == "wrong-size":
+        cached.write_bytes(b"bad")
+    elif state == "directory":
+        cached.mkdir()
+    elif state == "symlink":
+        outside = tmp_path / "outside"
+        outside.write_bytes(payload)
+        cached.symlink_to(outside)
+    monkeypatch.setattr(
+        plugin_fetch,
+        "file_matches",
+        lambda *args, **kwargs: pytest.fail("an install notice must not hash weights"),
+    )
+
+    assert bool(announce.pending_downloads([object()], root, verify=False)) is pending
+
+
+@pytest.mark.parametrize("cached_present", [False, True])
+def test_default_install_notice_never_hashes_or_downloads(
+    tmp_path, monkeypatch, capsys, cached_present
+):
+    from conda_model_plugin import prefetch
+
+    payload = b"verified"
+    file = _file("model.gguf", payload)
+    pointer = _pointer([file])
+    extracted = tmp_path / "package"
+    payload_dir = extracted / "share" / "conda-model" / pointer["model_id"]
+    payload_dir.mkdir(parents=True)
+    (payload_dir / "conda-model.json").write_text(json.dumps(pointer), encoding="utf-8")
+    monkeypatch.setattr(
+        announce.PackageCacheData,
+        "get_entry_to_link",
+        lambda _prec: SimpleNamespace(extracted_package_dir=str(extracted)),
+    )
+    root = str(tmp_path / "root")
+    if cached_present:
+        paths.prepare_cache_dir(root)
+        Path(
+            paths.cached_path(file["source_sha256"], root, file["filename"])
+        ).write_bytes(b"badbytes")
+    monkeypatch.delenv("CONDA_MODEL_PREFETCH", raising=False)
+    monkeypatch.setattr(
+        prefetch, "context", SimpleNamespace(offline=False, quiet=False)
+    )
+    monkeypatch.setattr(
+        fetch,
+        "file_matches",
+        lambda *args, **kwargs: pytest.fail("an install notice must not hash weights"),
+    )
+    monkeypatch.setattr(
+        plugin_fetch,
+        "file_matches",
+        lambda *args, **kwargs: pytest.fail("an install notice must not hash weights"),
+    )
+    monkeypatch.setattr(
+        plugin_fetch,
+        "download_to_cache",
+        lambda *args, **kwargs: pytest.fail(
+            "a default install must not download weights"
+        ),
+    )
+    action = PrefetchWeightsAction(target_prefix=root, link_precs=[object()])
+
+    action.execute()
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    if cached_present:
+        assert output.err == ""
+    else:
+        assert "example-model weights" in output.err
+        assert "will download on first use" in output.err
+        assert not Path(paths.cache_dir(root)).exists()
+
+
 def test_optional_prefetch_uses_transaction_target_prefix(monkeypatch):
+    from conda_model_plugin import prefetch
+
+    monkeypatch.setenv("CONDA_MODEL_PREFETCH", "1")
+    monkeypatch.setattr(
+        prefetch, "context", SimpleNamespace(offline=False, quiet=False)
+    )
     seen = []
     target = "/custom/envs/model"
     descriptor = {
@@ -864,7 +971,9 @@ def test_optional_prefetch_uses_transaction_target_prefix(monkeypatch):
     monkeypatch.setattr(
         announce,
         "pending_downloads",
-        lambda precs, root: seen.append((precs, root)) or [descriptor],
+        lambda link_precs, root, *, verify: (
+            seen.append((link_precs, root, verify)) or [descriptor]
+        ),
     )
     monkeypatch.setattr(
         plugin_fetch,
@@ -876,6 +985,7 @@ def test_optional_prefetch_uses_transaction_target_prefix(monkeypatch):
     action.execute()
 
     assert seen[0][1] == target
+    assert seen[0][2] is True
     assert seen[1][1]["root"] == target
 
 

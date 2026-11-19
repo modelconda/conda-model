@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
+import jsonschema
 import pytest
 from conda_model_plugin import announce, subcommand
 from conda_model_runtime import cli, ensure
@@ -14,6 +15,24 @@ from conda_model_runtime import cli, ensure
 from tests.helpers import REVISION
 from tests.helpers import file_entry as _file
 from tests.helpers import pointer as _pointer
+
+ROOT = Path(__file__).parents[2]
+POINTER_SCHEMA = json.loads(
+    (ROOT / "schemas" / "conda-model.v2.schema.json").read_text(encoding="utf-8")
+)
+POINTER_SCHEMA_VALIDATOR = jsonschema.Draft202012Validator(
+    POINTER_SCHEMA, format_checker=jsonschema.FormatChecker()
+)
+MODEL_POINTERS = sorted(
+    path
+    for path in (ROOT / "recipes").glob("*/conda-model*.json")
+    if path.name != "conda-model-engine.json"
+    and not path.name.startswith("conda-model-engine-")
+)
+
+
+def _schema_errors(pointer):
+    return list(POINTER_SCHEMA_VALIDATOR.iter_errors(pointer))
 
 
 def _write_pointer(path, pointer):
@@ -29,6 +48,156 @@ def test_validate_pointer_accepts_current_single_multi_and_solve_only_v2():
     assert ensure.validate_pointer(single) is single
     assert ensure.validate_pointer(multi) is multi
     assert ensure.validate_pointer(solve_only) is solve_only
+
+
+def test_recipe_pointer_discovery_excludes_engine_descriptors():
+    for path in (ROOT / "recipes").glob("*/conda-model-engine*.json"):
+        assert path not in MODEL_POINTERS
+
+
+@pytest.mark.parametrize(
+    "path", MODEL_POINTERS, ids=lambda path: path.parent.name + "/" + path.name
+)
+def test_every_recipe_pointer_matches_runtime_and_canonical_schema(path):
+    pointer = json.loads(path.read_text(encoding="utf-8"))
+
+    assert ensure.validate_pointer(pointer) is pointer
+    assert _schema_errors(pointer) == []
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("model_id", "engines"),
+        ("model_id", "Engines"),
+        ("model_id", "ENGINES"),
+        ("model_id", "eNgInEs"),
+        ("model_id", "engineſ"),
+        ("model_id", "\ud800"),
+        ("engine_args", "--ctx-size"),
+        ("engine_args", {}),
+        ("engine_args", [""]),
+        ("engine_args", ["bad\0argument"]),
+        ("engine_args", ["\ud800"]),
+        ("engine_args", [1]),
+        ("engine_args", [True]),
+        ("source_purl", "https://huggingface.co/example/model"),
+        ("source_purl", ""),
+        ("source_purl", 1),
+    ],
+)
+def test_pointer_extensions_reject_invalid_values_in_runtime_and_schema(field, value):
+    pointer = _pointer()
+    pointer[field] = value
+
+    with pytest.raises(ensure.PointerValidationError, match=field):
+        ensure.validate_pointer(pointer)
+    assert _schema_errors(pointer)
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "--host",
+        "--port",
+        "--api-key",
+        "--api-key-file",
+        "--ssl-key-file",
+        "--ssl-cert-file",
+        "-m",
+        "--model",
+    ],
+)
+@pytest.mark.parametrize("suffix", ["", "=denied"])
+def test_engine_args_deny_binding_auth_tls_and_model_selection(flag, suffix):
+    pointer = _pointer()
+    pointer["engine_args"] = [flag + suffix]
+
+    with pytest.raises(ensure.PointerValidationError, match="engine_args"):
+        ensure.validate_pointer(pointer)
+    assert _schema_errors(pointer)
+
+
+@pytest.mark.parametrize(
+    "engine_args",
+    [
+        [],
+        ["--ctx-size", "4096", "--batch-size=4096", "literal value", "${WEIGHTS}"],
+    ],
+    ids=["empty", "literal-argv"],
+)
+def test_engine_args_accept_literal_values_in_runtime_and_schema(engine_args):
+    pointer = _pointer()
+    pointer["engine_args"] = engine_args
+
+    assert ensure.validate_pointer(pointer) is pointer
+    assert pointer["engine_args"] == engine_args
+    assert _schema_errors(pointer) == []
+
+
+@pytest.mark.parametrize(
+    "source_purl",
+    [
+        "pkg:generic/example-model@1.0.0",
+        f"pkg:huggingface/org/example-model@{REVISION}",
+    ],
+)
+def test_source_purl_accepts_pkg_prefix_and_matching_hf_revision(source_purl):
+    pointer = _pointer()
+    pointer["source_purl"] = source_purl
+
+    assert ensure.validate_pointer(pointer) is pointer
+    assert _schema_errors(pointer) == []
+
+
+def test_pointer_validation_preserves_unknown_top_level_and_file_keys():
+    pointer = _pointer()
+    pointer["future_field"] = {"enabled": True}
+    pointer["files"][0]["future_file_field"] = ["preserved"]
+
+    assert ensure.validate_pointer(pointer) is pointer
+    assert pointer["future_field"] == {"enabled": True}
+    assert pointer["files"][0]["future_file_field"] == ["preserved"]
+    assert _schema_errors(pointer) == []
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "hf-revision",
+        "weights-subpath",
+        "portable-duplicate",
+        "undeclared-layout-key",
+        "layout-collision",
+    ],
+)
+def test_runtime_only_cross_field_constraints(case):
+    pointer = _pointer()
+    match = ""
+    if case == "hf-revision":
+        pointer["source_purl"] = f"pkg:huggingface/org/example-model@{'2' * 40}"
+        match = "source_purl"
+    elif case == "weights-subpath":
+        pointer["weights_subpath"] = "other.gguf"
+        match = "weights_subpath"
+    elif case == "portable-duplicate":
+        pointer = _pointer([_file("Model.gguf"), _file("model.gguf")])
+        match = "duplicate filename"
+    elif case == "undeclared-layout-key":
+        pointer["layout"] = {"other.gguf": "other.gguf"}
+        match = "declared filename"
+    else:
+        pointer = _pointer([_file("model.gguf"), _file("projector.gguf")])
+        pointer["layout"] = {"projector.gguf": "model.gguf"}
+        match = "same path"
+
+    assert _schema_errors(pointer) == []
+    with pytest.raises(ensure.PointerValidationError, match=match):
+        ensure.validate_pointer(pointer)
+
+
+def test_pointer_validation_error_remains_a_value_error():
+    assert isinstance(ensure.PointerValidationError("invalid"), ValueError)
 
 
 @pytest.mark.parametrize("value", [None, [], "pointer"])
@@ -82,11 +251,23 @@ def test_validate_pointer_rejects_unsafe_filename(filename):
         ensure.validate_pointer(pointer)
 
 
-def test_validate_pointer_rejects_lone_unicode_surrogate():
-    pointer = _pointer([_file("\udcff")], weights_subpath="\udcff")
+@pytest.mark.parametrize("filename", ["\ud800", "\udcff"])
+def test_validate_pointer_rejects_lone_unicode_surrogate(filename):
+    pointer = _pointer([_file(filename)], weights_subpath=filename)
 
     with pytest.raises(ensure.PointerValidationError, match="valid UTF-8"):
         ensure.validate_pointer(pointer)
+    assert _schema_errors(pointer)
+
+
+@pytest.mark.parametrize("subpath", ["\ud800", "tokenizer/\udfff"])
+def test_validate_pointer_rejects_lone_unicode_surrogate_in_layout(subpath):
+    pointer = _pointer()
+    pointer["layout"] = {"model.gguf": subpath}
+
+    with pytest.raises(ensure.PointerValidationError, match="valid UTF-8"):
+        ensure.validate_pointer(pointer)
+    assert _schema_errors(pointer)
 
 
 def test_validate_pointer_rejects_duplicate_filenames():
@@ -127,14 +308,42 @@ def test_validate_pointer_rejects_invalid_weights_subpath(weights_subpath):
 
 
 @pytest.mark.parametrize(
-    "url", ["http://example.invalid/model", "file:///tmp/model", "https:"]
+    "url",
+    [
+        f"https://example.invalid/{REVISION}/model.gguf",
+        "HTTPS://EXAMPLE.INVALID/model.gguf",
+        "https://user@example.invalid/model.gguf",
+        "https://example.invalid:443/model.gguf?download=1#weights",
+        "https://[2001:db8::1]:8443/model.gguf",
+    ],
 )
-def test_validate_pointer_rejects_non_https_source_url(url):
+def test_validate_pointer_accepts_https_source_urls_in_runtime_and_schema(url):
+    pointer = _pointer()
+    pointer["files"][0]["source_url"] = url
+
+    assert ensure.validate_pointer(pointer) is pointer
+    assert _schema_errors(pointer) == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.invalid/model",
+        "file:///tmp/model",
+        "https:",
+        "https:///model",
+        "https://:443/model",
+        "https://user@/model",
+        "https://example.invalid/model\n",
+    ],
+)
+def test_validate_pointer_rejects_invalid_source_url(url):
     pointer = _pointer()
     pointer["files"][0]["source_url"] = url
 
     with pytest.raises(ensure.PointerValidationError, match="HTTPS URL"):
         ensure.validate_pointer(pointer)
+    assert _schema_errors(pointer)
 
 
 @pytest.mark.parametrize("digest", [None, "", "A" * 64, "a" * 63, 1])

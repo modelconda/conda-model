@@ -4,21 +4,33 @@ temporary llama-server, and the front ends' typed error handling."""
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import os
 import re
+import shutil
 import stat
 import struct
 import sys
 import time
 import urllib.request
+from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 
 import pytest
 from conda_model_plugin import install, subcommand
-from conda_model_runtime import cli, decision, dispatch, llama_server
+from conda_model_runtime import (
+    cli,
+    decision,
+    dispatch,
+    engine_descriptor,
+    ensure,
+    llama_server,
+)
 from conda_model_runtime.exceptions import (
+    AppError,
+    DecisionEngineArgsError,
     DecisionEngineError,
     DecisionRequestError,
     DecisionResponseError,
@@ -27,8 +39,8 @@ from conda_model_runtime.progress import ERASE_LINE
 
 from tests.helpers import Terminal
 
-if TYPE_CHECKING:
-    from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+LAYA_ARGS = ["--ctx-size", "4096", "--batch-size", "4096", "--ubatch-size", "4096"]
 
 STATE = "Customer: I was charged twice for my order and nobody answers the phone."
 
@@ -82,8 +94,8 @@ def _full_request() -> dict:
 
 
 def test_limits_per_engine():
-    assert decision.limits_for("llamacpp-engine") == (255, 10)
-    assert decision.limits_for("laya-engine") == (255, None)
+    assert decision.limits_for("systemone-server") == (255, 10)
+    assert decision.limits_for("python") == (255, None)
     assert decision.limits_for("unknown-engine").max_score_levels is None
 
 
@@ -91,9 +103,9 @@ def test_check_limits_rejects_more_than_ten_score_levels_for_llamacpp():
     levels = ",".join(str(i) for i in range(11))
     request = _request(choices=[], scores=[f"s={levels}"])
 
-    decision.check_limits(request, "laya-engine")
+    decision.check_limits(request, "python")
     with pytest.raises(DecisionRequestError, match="at most 10 score levels, got 11"):
-        decision.check_limits(request, "llamacpp-engine")
+        decision.check_limits(request, "systemone-server")
 
 
 def test_systemone_body_turns_choice_lists_into_objects_and_keeps_the_request():
@@ -283,15 +295,17 @@ def _kev_gguf(path: Path) -> Path:
 
 
 def test_reads_the_decision_header(tmp_path):
-    info = llama_server.read_decision_info(str(_laya_gguf(tmp_path / "laya.gguf")))
-
+    path = _laya_gguf(tmp_path / "laya.gguf")
+    with path.open("rb") as header:
+        info = llama_server.read_decision_header(header)
     assert info == ("modern-bert", "laya", 8192)
+    assert llama_server.read_decision_info(str(path)) == info
 
 
-def test_laya_type_gets_a_whole_prompt_batch(tmp_path):
-    args = llama_server.decision_server_args(str(_laya_gguf(tmp_path / "laya.gguf")))
-
-    assert args == [
+@pytest.mark.parametrize("decision_type", ["laya", "clef"])
+def test_whole_prompt_types_get_a_whole_prompt_batch(decision_type):
+    info = llama_server.DecisionModelInfo("modern-bert", decision_type, 8192)
+    assert llama_server.recommended_decision_args(info) == [
         "--ctx-size",
         "8192",
         "--batch-size",
@@ -301,20 +315,27 @@ def test_laya_type_gets_a_whole_prompt_batch(tmp_path):
     ]
 
 
-def test_decoder_types_keep_default_batches_and_a_capped_context(tmp_path):
-    args = llama_server.decision_server_args(str(_kev_gguf(tmp_path / "kev.gguf")))
+@pytest.mark.parametrize("decision_type", ["kev", "lev"])
+@pytest.mark.parametrize("context", [None, 2048, 262144])
+def test_decoder_types_keep_default_batches_and_a_capped_context(
+    decision_type, context
+):
+    info = llama_server.DecisionModelInfo("qwen35", decision_type, context)
+    assert llama_server.recommended_decision_args(info) == [
+        "--ctx-size",
+        str(min(context or llama_server.MAX_CONTEXT, llama_server.MAX_CONTEXT)),
+    ]
 
-    assert args == ["--ctx-size", str(llama_server.MAX_CONTEXT)]
+
+def test_a_text_model_is_not_a_decision_model():
+    info = llama_server.DecisionModelInfo("qwen2", None, 32768)
+    with pytest.raises(DecisionEngineError, match="not a decision model"):
+        llama_server.recommended_decision_args(info)
 
 
-def test_a_text_model_is_not_a_decision_model(tmp_path):
-    path = _write_gguf(
-        tmp_path / "qwen.gguf",
-        [("general.architecture", "qwen2"), ("qwen2.context_length", 32768)],
-    )
-
-    with pytest.raises(DecisionEngineError, match="qwen.gguf is not a decision model"):
-        llama_server.decision_server_args(str(path))
+def test_decision_errors_are_app_errors():
+    assert issubclass(DecisionEngineArgsError, DecisionEngineError)
+    assert issubclass(DecisionEngineError, AppError)
 
 
 @pytest.mark.parametrize(
@@ -331,6 +352,8 @@ def test_malformed_files_are_engine_errors(tmp_path, content, message):
 
     with pytest.raises(DecisionEngineError, match=message):
         llama_server.read_decision_info(str(path))
+    with pytest.raises(DecisionEngineError, match=message.removeprefix("is ")):
+        llama_server.read_decision_header(io.BytesIO(content))
 
 
 def test_missing_file_is_an_engine_error(tmp_path):
@@ -443,7 +466,7 @@ def test_run_converts_the_request_and_prints_a_table(fake_server, capsys):
         str(fake_server.prefix),
         str(fake_server.weights),
         request,
-        ["--threads", "2"],
+        [*LAYA_ARGS, "--threads", "2"],
         model="laya-en-421m",
     )
 
@@ -453,16 +476,7 @@ def test_run_converts_the_request_and_prints_a_table(fake_server, capsys):
     argv = json.loads((fake_server.record / "argv").read_text())
     assert argv[:2] == ["-m", str(fake_server.weights)]
     assert argv[2:4] == ["--host", "127.0.0.1"]
-    assert argv[6:] == [
-        "--ctx-size",
-        "8192",
-        "--batch-size",
-        "8192",
-        "--ubatch-size",
-        "8192",
-        "--threads",
-        "2",
-    ]
+    assert argv[6:] == [*LAYA_ARGS, "--threads", "2"]
     captured = capsys.readouterr()
     # stdout carries only the table; off a terminal stderr carries only the ✓ summary (the
     # server's log is captured), in the Laya adapter's shape.
@@ -482,7 +496,11 @@ def test_the_summary_falls_back_to_the_gguf_name_and_counts_one_question(
     request = _request()
 
     status = dispatch._run_llamacpp_decision(
-        str(fake_server.prefix), str(fake_server.weights), request, as_json=True
+        str(fake_server.prefix),
+        str(fake_server.weights),
+        request,
+        list(LAYA_ARGS),
+        as_json=True,
     )
 
     assert status == 0
@@ -503,6 +521,7 @@ def test_a_terminal_shows_a_live_line_then_the_summary(
         str(fake_server.prefix),
         str(fake_server.weights),
         _request(),
+        list(LAYA_ARGS),
         model="laya-en-421m",
     )
 
@@ -526,6 +545,7 @@ def test_verbose_shows_the_server_log_and_no_status_line(
         str(fake_server.prefix),
         str(fake_server.weights),
         _request(),
+        list(LAYA_ARGS),
         as_json=True,
         model="laya-en-421m",
     )
@@ -550,7 +570,11 @@ def test_proxy_settings_do_not_reach_the_local_server(fake_server, monkeypatch, 
     importlib.reload(llama_server)
     try:
         status = dispatch._run_llamacpp_decision(
-            str(fake_server.prefix), str(fake_server.weights), _request(), as_json=True
+            str(fake_server.prefix),
+            str(fake_server.weights),
+            _request(),
+            list(LAYA_ARGS),
+            as_json=True,
         )
     finally:
         monkeypatch.undo()
@@ -567,6 +591,7 @@ def test_run_json_prints_the_server_response(fake_server, capsys):
         str(fake_server.prefix),
         str(fake_server.weights),
         _full_request(),
+        list(LAYA_ARGS),
         as_json=True,
     )
 
@@ -591,7 +616,10 @@ def test_server_errors_are_typed(
 
     with pytest.raises(error, match=message):
         dispatch._run_llamacpp_decision(
-            str(fake_server.prefix), str(fake_server.weights), _request()
+            str(fake_server.prefix),
+            str(fake_server.weights),
+            _request(),
+            list(LAYA_ARGS),
         )
 
     captured = capsys.readouterr()
@@ -608,7 +636,10 @@ def test_an_answer_that_misses_a_question_is_a_response_error(fake_server):
 
     with pytest.raises(DecisionResponseError, match="did not answer question 'angry'"):
         dispatch._run_llamacpp_decision(
-            str(fake_server.prefix), str(fake_server.weights), _full_request()
+            str(fake_server.prefix),
+            str(fake_server.weights),
+            _full_request(),
+            list(LAYA_ARGS),
         )
 
 
@@ -618,7 +649,10 @@ def test_an_early_exit_quotes_the_server_log(fake_server, monkeypatch):
 
     with pytest.raises(DecisionEngineError) as caught:
         dispatch._run_llamacpp_decision(
-            str(fake_server.prefix), str(fake_server.weights), _request()
+            str(fake_server.prefix),
+            str(fake_server.weights),
+            _request(),
+            list(LAYA_ARGS),
         )
 
     message = str(caught.value)
@@ -651,117 +685,170 @@ def test_limits_are_checked_before_the_server_starts(fake_server):
             str(fake_server.prefix),
             str(fake_server.weights),
             _request(choices=[], scores=[f"s={levels}"]),
+            list(LAYA_ARGS),
         )
 
     assert not (fake_server.record / "argv").exists()
 
 
-@pytest.mark.posix(reason="the fake llama-server is a POSIX script")
-def test_a_text_gguf_is_refused_before_the_server_starts(fake_server, tmp_path):
-    text = _write_gguf(tmp_path / "qwen.gguf", [("general.architecture", "qwen2")])
-
-    with pytest.raises(DecisionEngineError, match="not a decision model"):
-        dispatch._run_llamacpp_decision(str(fake_server.prefix), str(text), _request())
-
-    assert not (fake_server.record / "argv").exists()
+@pytest.mark.parametrize("extra", [[], LAYA_ARGS, ["--threads", "2"]])
+def test_transient_argv_never_derives_flags_from_the_header(tmp_path, extra):
+    weights = _laya_gguf(tmp_path / "laya.gguf")
+    server = llama_server.TransientServer("llama-server", str(weights), extra)
+    assert server.argv() == [
+        "llama-server",
+        "-m",
+        str(weights),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(server.port),
+        *extra,
+    ]
 
 
 def test_missing_llama_server_is_an_engine_error(tmp_path):
     with pytest.raises(DecisionEngineError, match="llama-server not found"):
-        dispatch._run_llamacpp_decision(str(tmp_path), "/w.gguf", _request())
+        dispatch._run_llamacpp_decision(str(tmp_path), "/w.gguf", _request(), [])
 
 
 # --- serve --------------------------------------------------------------------------------------
 
 
-def test_serve_adds_the_model_flags_and_names_the_endpoint(
-    tmp_path, monkeypatch, capsys
-):
-    server = tmp_path / "bin" / "llama-server"
+@pytest.fixture
+def installed_decision(tmp_path, monkeypatch):
+    prefix = tmp_path / "prefix"
+    descriptor = (
+        prefix
+        / "share"
+        / "conda-model"
+        / "engines"
+        / "llamacpp-engine"
+        / engine_descriptor.DESCRIPTOR_FILENAME
+    )
+    descriptor.parent.mkdir(parents=True)
+    shutil.copyfile(
+        ROOT / "recipes" / "llamacpp-engine" / engine_descriptor.DESCRIPTOR_FILENAME,
+        descriptor,
+    )
+    server = prefix / "bin" / "llama-server"
     server.parent.mkdir()
     server.write_text("")
-    weights = _laya_gguf(tmp_path / "laya.gguf")
+    pointer_path = prefix / "share" / "conda-model" / "julia-1" / "conda-model.json"
+    pointer_path.parent.mkdir(parents=True)
+    weights = _laya_gguf(pointer_path.parent / "laya.gguf")
+    pointer = {
+        "schema_version": 2,
+        "quant": "q8_0",
+        "license": "Apache-2.0",
+        "source_revision": "a" * 40,
+        "files": [
+            {
+                "filename": weights.name,
+                "source_url": "https://example.invalid/laya.gguf",
+                "source_sha256": "b" * 64,
+                "size_bytes": weights.stat().st_size,
+            }
+        ],
+        "model_id": "julia-1",
+        "task": "decision",
+        "engine": "llamacpp-engine",
+        "format": "gguf",
+        "weights_subpath": weights.name,
+        "engine_args": list(LAYA_ARGS),
+    }
+    pointer_path.write_text(json.dumps(pointer))
+    monkeypatch.setattr(
+        cli, "_load_pointer", lambda prefix, model: (str(pointer_path), pointer)
+    )
+    monkeypatch.setattr(
+        subcommand,
+        "_load_pointers",
+        lambda prefix: {"julia-1": dict(pointer, _pointer_path=str(pointer_path))},
+    )
+    monkeypatch.setattr(cli, "_ensure_present", lambda *a, **k: str(weights))
+    monkeypatch.setattr(subcommand, "_ensure_weights", lambda ptr: str(weights))
+    return SimpleNamespace(
+        prefix=prefix,
+        pointer=pointer,
+        pointer_path=pointer_path,
+        weights=weights,
+        server=server,
+    )
+
+
+def test_serve_adds_pointer_flags_after_auth_and_names_the_endpoint(
+    installed_decision, monkeypatch, capsys
+):
+    env = installed_decision
     calls = []
     monkeypatch.setattr(
         dispatch.subprocess,
         "run",
         lambda argv, **kwargs: calls.append(argv) or SimpleNamespace(returncode=0),
     )
-
-    status = dispatch._serve_llamacpp_decision(
-        str(tmp_path), str(weights), "0.0.0.0", "9000", "secret", ["--threads", "4"]
+    status = dispatch.serve_model(
+        str(env.prefix), env.pointer, "0.0.0.0", "9000", "secret", ["--threads", "4"]
     )
-
     assert status == 0
     assert calls == [
         [
-            str(server),
+            str(env.server),
             "-m",
-            str(weights),
+            str(env.weights),
             "--host",
             "0.0.0.0",
             "--port",
             "9000",
             "--api-key",
             "secret",
-            "--ctx-size",
-            "8192",
-            "--batch-size",
-            "8192",
-            "--ubatch-size",
-            "8192",
+            *LAYA_ARGS,
             "--threads",
             "4",
         ]
     ]
     assert (
-        "serving on http://0.0.0.0:9000/v1/systemone (systemone"
+        "serving on http://0.0.0.0:9000/v1/systemone (systemone/v1; Ctrl-C to stop)"
         in capsys.readouterr().err
     )
 
 
-def test_text_serve_banner_is_unchanged(tmp_path, monkeypatch, capsys):
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "llama-server").write_text("")
+def test_text_serve_banner_uses_the_descriptor(installed_decision, monkeypatch, capsys):
+    env = installed_decision
+    pointer = dict(env.pointer, task="text-generation", engine_args=[])
     monkeypatch.setattr(
         dispatch.subprocess, "run", lambda argv, **k: SimpleNamespace(returncode=0)
     )
-
-    assert dispatch._serve_llamacpp(str(tmp_path), "/w", "127.0.0.1", "8080", None) == 0
-    assert "/v1 (OpenAI-compatible; Ctrl-C to stop)" in capsys.readouterr().err
+    assert (
+        dispatch.serve_model(str(env.prefix), pointer, "127.0.0.1", "8080", None) == 0
+    )
+    assert "/v1 (openai; Ctrl-C to stop)" in capsys.readouterr().err
 
 
 # --- dispatch tables and front ends -----------------------------------------------------------
 
 
-def test_decision_on_llamacpp_resolves_to_its_own_handlers():
-    pointer = {"task": "decision", "engine": "llamacpp-engine"}
-
-    assert dispatch._run_handler_for(pointer) is dispatch._run_llamacpp_decision
-    assert dispatch._serve_handler_for(pointer) is dispatch._serve_llamacpp_decision
-    # Text generation on the same engine is untouched.
-    assert dispatch._run_handler_for({"engine": "llamacpp-engine"}) is (
-        dispatch._run_llamacpp
+def test_decision_on_llamacpp_resolves_to_its_runner_and_descriptor(installed_decision):
+    env = installed_decision
+    pointer = env.pointer
+    assert (
+        dispatch._run_handler_for(pointer, str(env.prefix))
+        is dispatch._run_llamacpp_decision
+    )
+    entry = engine_descriptor.serve_entry(str(env.prefix), pointer)
+    assert entry["endpoint"] == "/v1/systemone"
+    assert entry["protocol"] == "systemone/v1"
+    assert engine_descriptor.has_serve_path(str(env.prefix), pointer)
+    assert dispatch.has_serve_path(str(env.prefix), pointer)
+    assert (
+        dispatch._run_handler_for({"engine": "llamacpp-engine"}, str(env.prefix))
+        is dispatch._run_llamacpp
     )
 
 
 @pytest.fixture
-def gguf_decision_pointer(monkeypatch):
-    pointer = {
-        "model_id": "julia-1",
-        "task": "decision",
-        "engine": "llamacpp-engine",
-        "format": "gguf",
-    }
-    monkeypatch.setattr(cli, "_load_pointer", lambda prefix, model: ("ptr", pointer))
-    monkeypatch.setattr(
-        subcommand,
-        "_load_pointers",
-        lambda prefix: {"julia-1": dict(pointer, _pointer_path="ptr")},
-    )
-    monkeypatch.setattr(cli, "_ensure_present", lambda *a, **k: "/w.gguf")
-    monkeypatch.setattr(subcommand, "_ensure_weights", lambda ptr: "/w.gguf")
-    return pointer
+def gguf_decision_pointer(installed_decision):
+    return installed_decision.pointer
 
 
 def _raising(error):
@@ -789,7 +876,12 @@ def test_front_ends_report_typed_decision_errors(
 ):
     # Both decision engines raise the same typed errors, so both front ends report them alike.
     gguf_decision_pointer["engine"] = engine
-    monkeypatch.setitem(dispatch._TASK_RUNNERS, ("decision", engine), _raising(error))
+    monkeypatch.setattr(
+        dispatch, "_run_handler_for", lambda ptr, prefix: _raising(error)
+    )
+    monkeypatch.setattr(
+        subcommand, "_run_handler_for", lambda ptr, prefix: _raising(error)
+    )
     args = SimpleNamespace(
         choice=["d=a,b"],
         score=[],
@@ -811,9 +903,11 @@ def test_front_ends_report_a_serve_engine_error(
     gguf_decision_pointer, monkeypatch, capsys, engine
 ):
     gguf_decision_pointer["engine"] = engine
-    monkeypatch.setitem(
-        dispatch._TASK_SERVERS,
-        ("decision", engine),
+    monkeypatch.setattr(cli, "serve_entry", lambda *a: {})
+    monkeypatch.setattr(subcommand, "serve_entry", lambda *a: {})
+    monkeypatch.setattr(
+        dispatch,
+        "serve_model",
         _raising(DecisionEngineError("w.gguf is not a decision model")),
     )
 
@@ -822,6 +916,468 @@ def test_front_ends_report_a_serve_engine_error(
     err = capsys.readouterr().err
     assert "cm serve: w.gguf is not a decision model" in err
     assert "conda model serve: w.gguf is not a decision model" in err
+
+
+def _frontend_call(frontend, verb, env, extra=None):
+    prefix = str(env.prefix)
+    extra = list(extra or [])
+    if verb == "serve":
+        if frontend == "cli":
+            return cli._cmd_serve(prefix, "julia-1", "127.0.0.1", "8080", "key", extra)
+        return subcommand._cmd_serve(
+            prefix, "julia-1", "127.0.0.1", "8080", "key", extra
+        )
+    if frontend == "cli":
+        return cli._cmd_decide(prefix, "julia-1", [STATE, "--choice", "d=a,b"], extra)
+    args = SimpleNamespace(
+        choice=["d=a,b"],
+        score=[],
+        noul=[],
+        ask=[],
+        questions_file=None,
+        decision_json=False,
+    )
+    return subcommand._cmd_decide(prefix, "julia-1", args, STATE, extra)
+
+
+GUARD_CASES = [
+    pytest.param(
+        None,
+        8192,
+        LAYA_ARGS,
+        DecisionEngineError,
+        "not a decision model",
+        None,
+        id="not-decision",
+    ),
+    pytest.param(
+        "kev",
+        None,
+        ["--ctx-size", "4096"],
+        DecisionEngineArgsError,
+        "no valid context length",
+        "--ctx-size",
+        id="missing-header-context",
+    ),
+    pytest.param(
+        "kev",
+        8192,
+        [],
+        DecisionEngineArgsError,
+        "must contain --ctx-size",
+        "--ctx-size",
+        id="missing-context-arg",
+    ),
+    pytest.param(
+        "lev",
+        8192,
+        ["--ctx-size", "8193"],
+        DecisionEngineArgsError,
+        "exceeds the GGUF header context",
+        "--ctx-size",
+        id="above-header",
+    ),
+]
+for _kind in ("laya", "clef"):
+    for _flag in ("--batch-size", "--ubatch-size"):
+        for _missing in (True, False):
+            _args = list(LAYA_ARGS)
+            _index = _args.index(_flag)
+            if _missing:
+                del _args[_index : _index + 2]
+            else:
+                _args[_index + 1] = "2048"
+            GUARD_CASES.append(
+                pytest.param(
+                    _kind,
+                    8192,
+                    _args,
+                    DecisionEngineArgsError,
+                    f"must contain {_flag}"
+                    if _missing
+                    else f"{_flag} must equal --ctx-size",
+                    _flag,
+                    id=f"{_kind}-{_flag.removeprefix('--')}-{'missing' if _missing else 'mismatched'}",
+                )
+            )
+
+
+def _guard_header(env, kind, context):
+    pairs = [("general.architecture", "synthetic")]
+    if kind is not None:
+        pairs.append(("synthetic.decision.type", kind))
+    if context is not None:
+        pairs.append(("synthetic.context_length", context))
+    _write_gguf(env.weights, pairs)
+
+
+@pytest.mark.parametrize("kind,context,args,error,message,field", GUARD_CASES)
+def test_synthetic_header_guards_are_typed(
+    installed_decision, kind, context, args, error, message, field
+):
+    env = installed_decision
+    _guard_header(env, kind, context)
+    with pytest.raises(error, match=message) as caught:
+        llama_server.check_decision_engine_args(str(env.weights), args)
+    if field is not None:
+        assert caught.value.field == field
+        assert caught.value.code == "invalid_decision_engine_args"
+
+
+@pytest.mark.parametrize("format_label", ["gguf", "safetensors"])
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+@pytest.mark.parametrize("kind,context,args,error,message,field", GUARD_CASES)
+def test_frontend_guards_refuse_before_any_spawn(
+    installed_decision,
+    monkeypatch,
+    capsys,
+    frontend,
+    verb,
+    kind,
+    context,
+    args,
+    error,
+    message,
+    field,
+    format_label,
+):
+    env = installed_decision
+    env.pointer["format"] = format_label
+    _guard_header(env, kind, context)
+    env.pointer["engine_args"] = list(args)
+    spawned = []
+    monkeypatch.setattr(dispatch.subprocess, "run", lambda *a, **k: spawned.append(a))
+    monkeypatch.setattr(
+        llama_server.subprocess, "Popen", lambda *a, **k: spawned.append(a)
+    )
+    assert _frontend_call(frontend, verb, env, LAYA_ARGS) == 1
+    output = capsys.readouterr()
+    assert spawned == []
+    assert output.out == ""
+    assert message in output.err
+    assert str(env.pointer_path) in output.err
+
+
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+@pytest.mark.parametrize("fmt", ["safetensors", "mlx"])
+@pytest.mark.parametrize("case", ["invalid-header", "invalid-args"])
+def test_non_gguf_label_cannot_bypass_decision_guard(
+    installed_decision, monkeypatch, capsys, frontend, verb, fmt, case
+):
+    env = installed_decision
+    env.pointer["format"] = fmt
+    if case == "invalid-header":
+        env.weights.write_bytes(b"not a GGUF file")
+        message = "not a GGUF file"
+    else:
+        env.pointer["engine_args"] = []
+        message = "must contain --ctx-size"
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("the decision guard must run before launching a server")
+
+    monkeypatch.setattr(llama_server.subprocess, "Popen", forbidden)
+    monkeypatch.setattr(dispatch.subprocess, "run", forbidden)
+    assert _frontend_call(frontend, verb, env) == 1
+    error = capsys.readouterr().err
+    assert message in error
+    assert str(env.pointer_path) in error
+
+
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+def test_nondecision_decide_error_names_the_pointer(
+    installed_decision, capsys, frontend, monkeypatch
+):
+    env = installed_decision
+    _guard_header(env, None, 8192)
+    monkeypatch.setattr(
+        llama_server.subprocess,
+        "Popen",
+        lambda *a, **k: pytest.fail("guard must precede spawn"),
+    )
+    assert _frontend_call(frontend, "decide", env) == 1
+    assert str(env.pointer_path) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("format_label", ["gguf", "safetensors"])
+@pytest.mark.parametrize("kind", ["kev", "lev"])
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+def test_decoder_context_only_pointer_passes_both_frontends(
+    installed_decision, monkeypatch, kind, frontend, verb, format_label
+):
+    env = installed_decision
+    env.pointer["format"] = format_label
+    _guard_header(env, kind, 8192)
+    env.pointer["engine_args"] = ["--ctx-size", "4096"]
+    calls = []
+    monkeypatch.setattr(
+        dispatch.subprocess,
+        "run",
+        lambda argv, **k: calls.append(argv) or SimpleNamespace(returncode=0),
+    )
+
+    def run(prefix, weights, request, extra, **kwargs):
+        calls.append(extra)
+        return 0
+
+    monkeypatch.setitem(dispatch._RUN_MODES, "systemone-server", run)
+    monkeypatch.setattr(dispatch, "_run_llamacpp_decision", run)
+    assert _frontend_call(frontend, verb, env) == 0
+    assert len(calls) == 1
+    assert calls[0][-2:] == ["--ctx-size", "4096"]
+    assert "--batch-size" not in calls[0]
+    assert "--ubatch-size" not in calls[0]
+
+
+@pytest.mark.parametrize(
+    "flag,alias",
+    [("--ctx-size", "-c"), ("--batch-size", "-b"), ("--ubatch-size", "-ub")],
+)
+@pytest.mark.parametrize("position", ["before", "after"])
+def test_pointer_guard_rejects_duplicate_short_aliases(tmp_path, flag, alias, position):
+    weights = _laya_gguf(tmp_path / "laya.gguf")
+    alias_args = [alias, "16384"]
+    args = (
+        [*alias_args, *LAYA_ARGS] if position == "before" else [*LAYA_ARGS, *alias_args]
+    )
+    with pytest.raises(DecisionEngineArgsError, match="exactly once") as caught:
+        llama_server.check_decision_engine_args(str(weights), args)
+    assert caught.value.field == flag
+
+
+@pytest.mark.parametrize(
+    "flag", ["--ctx-size", "--batch-size", "--ubatch-size", "-c", "-b", "-ub"]
+)
+def test_pointer_guard_rejects_equals_forms_the_pinned_server_does_not_parse(
+    tmp_path, flag
+):
+    weights = _laya_gguf(tmp_path / "laya.gguf")
+    with pytest.raises(DecisionEngineArgsError, match="separate value"):
+        llama_server.check_decision_engine_args(
+            str(weights), [*LAYA_ARGS, f"{flag}=16384"]
+        )
+
+
+@pytest.mark.parametrize("flag", ["--ctx-size", "--batch-size", "--ubatch-size"])
+def test_pointer_guard_recognizes_underscore_aliases(tmp_path, flag):
+    weights = _laya_gguf(tmp_path / "laya.gguf")
+    args = [*LAYA_ARGS, "--" + flag[2:].replace("-", "_"), "16384"]
+    with pytest.raises(DecisionEngineArgsError, match="exactly once") as caught:
+        llama_server.check_decision_engine_args(str(weights), args)
+    assert caught.value.field == flag
+
+
+@pytest.mark.parametrize("value", ["9" * 5000, "2147483648", "0", "not-a-number"])
+def test_pointer_guard_reports_invalid_numeric_values(tmp_path, value):
+    weights = _laya_gguf(tmp_path / "laya.gguf")
+    args = list(LAYA_ARGS)
+    args[1] = value
+    with pytest.raises(DecisionEngineArgsError, match="invalid value") as caught:
+        llama_server.check_decision_engine_args(str(weights), args)
+    assert caught.value.field == "--ctx-size"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["-c", "4096", "-b", "4096", "-ub", "4096"],
+        ["--ctx_size", "4096", "--batch_size", "4096", "--ubatch_size", "4096"],
+        [
+            *LAYA_ARGS,
+            "--threads",
+            "2",
+            "--threads_batch",
+            "2",
+            "-ngl",
+            "all",
+            "--offline",
+        ],
+    ],
+)
+def test_pointer_guard_accepts_valid_aliases(tmp_path, args):
+    weights = _laya_gguf(tmp_path / "laya.gguf")
+    llama_server.check_decision_engine_args(str(weights), args)
+
+
+@pytest.mark.parametrize("kind", ["kev", "lev"])
+@pytest.mark.parametrize(
+    "flag,alias", [("--batch-size", "-b"), ("--ubatch-size", "-ub")]
+)
+def test_decoder_pointer_validates_optional_batch_aliases(tmp_path, kind, flag, alias):
+    weights = _write_gguf(
+        tmp_path / "decoder.gguf",
+        [
+            ("general.architecture", "synthetic"),
+            ("synthetic.decision.type", kind),
+            ("synthetic.context_length", 8192),
+        ],
+    )
+    args = ["--ctx-size", "4096", flag, "1024", alias, "1"]
+    with pytest.raises(DecisionEngineArgsError, match="exactly once") as caught:
+        llama_server.check_decision_engine_args(str(weights), args)
+    assert caught.value.field == flag
+
+
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+@pytest.mark.parametrize(
+    "alias", [["-c", "16384"], ["-b", "1024"], ["-ub", "1024"], ["--ctx_size", "16384"]]
+)
+def test_pointer_alias_cannot_bypass_frontend_guard(
+    installed_decision, monkeypatch, capsys, frontend, verb, alias
+):
+    env = installed_decision
+    env.pointer["engine_args"] = [*LAYA_ARGS, *alias]
+    spawned = []
+    monkeypatch.setattr(dispatch.subprocess, "run", lambda *a, **k: spawned.append(a))
+    monkeypatch.setattr(
+        llama_server.subprocess, "Popen", lambda *a, **k: spawned.append(a)
+    )
+    assert _frontend_call(frontend, verb, env) == 1
+    assert spawned == []
+    error = capsys.readouterr().err
+    assert "exactly once" in error
+    assert str(env.pointer_path) in error
+
+
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+def test_installed_pointer_alias_is_rejected_after_real_materialization(
+    installed_decision, monkeypatch, capsys, frontend, verb
+):
+    env = installed_decision
+    env.pointer["engine_args"] = [*LAYA_ARGS, "-ub", "1"]
+    env.pointer["files"][0]["source_sha256"] = sha256(
+        env.weights.read_bytes()
+    ).hexdigest()
+    env.pointer_path.write_text(json.dumps(env.pointer), encoding="utf-8")
+    monkeypatch.setattr(
+        cli,
+        "_ensure_present",
+        lambda path, prefix, model: ensure.ensure_weights(path, prefix),
+    )
+    monkeypatch.setattr(
+        subcommand,
+        "_ensure_weights",
+        lambda ptr: ensure.ensure_weights(ptr["_pointer_path"], str(env.prefix)),
+    )
+    spawned = []
+    monkeypatch.setattr(dispatch.subprocess, "run", lambda *a, **k: spawned.append(a))
+    monkeypatch.setattr(
+        llama_server.subprocess, "Popen", lambda *a, **k: spawned.append(a)
+    )
+    assert _frontend_call(frontend, verb, env) == 1
+    assert spawned == []
+    error = capsys.readouterr().err
+    assert "exactly once" in error
+    assert str(env.pointer_path) in error
+
+
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+def test_alias_guard_uses_the_renamed_descriptor_mode(
+    installed_decision, monkeypatch, capsys, frontend, verb
+):
+    env = installed_decision
+    descriptor_path = (
+        env.prefix
+        / "share"
+        / "conda-model"
+        / "engines"
+        / "llamacpp-engine"
+        / engine_descriptor.DESCRIPTOR_FILENAME
+    )
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    descriptor["engine"] = "renamed-engine"
+    renamed_path = (
+        descriptor_path.parent.parent / "renamed-engine" / descriptor_path.name
+    )
+    renamed_path.parent.mkdir()
+    renamed_path.write_text(json.dumps(descriptor), encoding="utf-8")
+    env.pointer["engine"] = "renamed-engine"
+    env.pointer["engine_args"] = [*LAYA_ARGS, "-c", "16384"]
+    spawned = []
+    monkeypatch.setattr(dispatch.subprocess, "run", lambda *a, **k: spawned.append(a))
+    monkeypatch.setattr(
+        llama_server.subprocess, "Popen", lambda *a, **k: spawned.append(a)
+    )
+    assert _frontend_call(frontend, verb, env) == 1
+    assert spawned == []
+    assert "exactly once" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+@pytest.mark.parametrize(
+    "option",
+    [
+        ["-hf", "other/model"],
+        ["--hf_repo", "other/model"],
+        ["-mu", "https://example.invalid/other.gguf"],
+        ["--models-preset", "other.ini"],
+        ["--override-kv", "synthetic.context_length=int:16384"],
+        ["--unknown-option", "value"],
+        ["--threads"],
+        ["--threads", "--ctx-size=8192"],
+        ["--gpu-layers", "${WEIGHTS}"],
+    ],
+)
+def test_pointer_other_server_options_cannot_bypass_guard(
+    installed_decision, monkeypatch, capsys, frontend, verb, option
+):
+    env = installed_decision
+    env.pointer["engine_args"] = [*LAYA_ARGS, *option]
+    spawned = []
+    monkeypatch.setattr(dispatch.subprocess, "run", lambda *a, **k: spawned.append(a))
+    monkeypatch.setattr(
+        llama_server.subprocess, "Popen", lambda *a, **k: spawned.append(a)
+    )
+    assert _frontend_call(frontend, verb, env) == 1
+    assert spawned == []
+    error = capsys.readouterr().err
+    assert "engine_args" in error
+    assert str(env.pointer_path) in error
+
+
+@pytest.mark.parametrize("frontend", ["cli", "plugin"])
+@pytest.mark.parametrize("verb", ["serve", "decide"])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--ctx-size", "16384", "--batch-size", "2"],
+        ["-c", "16384", "-ub", "2"],
+        ["-hf", "other/model"],
+        ["--host", "0.0.0.0", "--port", "9001"],
+    ],
+)
+def test_pointer_flags_are_the_source_of_truth_and_user_overrides_are_last(
+    installed_decision, monkeypatch, frontend, verb, extra
+):
+    env = installed_decision
+    calls = []
+    monkeypatch.setattr(
+        dispatch.subprocess,
+        "run",
+        lambda argv, **k: calls.append(argv) or SimpleNamespace(returncode=0),
+    )
+
+    def run(prefix, weights, request, args, **kwargs):
+        assert weights == str(env.weights)
+        calls.append(args)
+        return 0
+
+    monkeypatch.setitem(dispatch._RUN_MODES, "systemone-server", run)
+    monkeypatch.setattr(dispatch, "_run_llamacpp_decision", run)
+    assert _frontend_call(frontend, verb, env, extra) == 0
+    assert len(calls) == 1
+    assert calls[0][-len(LAYA_ARGS + extra) :] == LAYA_ARGS + extra
+    assert "8192" not in calls[0]
+    if verb == "serve":
+        assert calls[0][7:9] == ["--api-key", "key"]
+    assert env.pointer["engine_args"] == LAYA_ARGS
 
 
 @pytest.mark.parametrize("engine", ["llamacpp", "llama.cpp", "llamacpp-engine"])
