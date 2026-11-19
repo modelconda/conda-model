@@ -26,8 +26,9 @@ Place tests by **module under test**, not by the model or engine used in a fixtu
 | Module or behaviour under test | Folder |
 |---|---|
 | Runtime pointer validation, materialization, progress, llama.cpp decision handling and paths | `tests/runtime/` |
+| The runtime's hand-off to any Python adapter (`run`, `decide`, `generate`, `serve`) | `tests/runtime/test_python_adapter.py` |
 | Conda plugin commands, output, installation, GPU detection and VRAM gating | `tests/plugin/` |
-| AirLLM, Laya and diffusers adapters and engine-specific behavior | `tests/engines/` |
+| AirLLM, Laya and diffusers adapter packages: their CLIs, layout, drivers and processes | `tests/engines/` |
 | Recipes and recipe-building scripts, including `scripts/parity.py` | `tests/recipes/` |
 | Consumer applications and demos | `tests/apps/` |
 | Project documentation and Pages checks | `tests/project/` |
@@ -38,8 +39,10 @@ Place tests by **module under test**, not by the model or engine used in a fixtu
 
 Import `file_entry` and `pointer` from `tests/helpers.py` for common model fixtures, `Terminal` for a terminal-like text stream, and `ANSI_STYLE` for matching ANSI styles. Supply each engine's own pointer fields and revision; pass payload bytes to `file_entry` when the digest and size should match them.
 
+For runtime or front-end behavior that depends on an engine's declared capabilities, install a fake engine with `adapter_descriptor`, `adapter_serve_entry`, `install_descriptor` and `install_python` rather than a checked-in recipe descriptor. Runtime tests then do not depend on any real engine. Tests that check what a recipe's descriptor declares, such as `test_python_adapter_recipes_declare_only_their_task`, read the recipe file directly.
+
 Use `pytest.mark.posix(reason="...")` for tests requiring POSIX shell scripts, `flock` or symlinks. The `tests/conftest.py` hook skips marked tests on Windows using the marker's reason, and strict marker registration catches misspellings. The AirLLM fixture's inline skip and the demo's bash/platform check remain separate.
 
-## Deferred engine-test debt
+## Engine-test boundary
 
-Engine test files still contain runtime-facing dispatch tables, front ends, the decision contract and runtime GC sections, as well as pointer-validation and recipe-pointer coverage. These move to the appropriate runtime, plugin or recipes folders at the end of Phase 2. Phase 2.2's generic runner replaces adapter tests for the runtime hand-off.
+`tests/engines/` tests only the adapter packages. Some adapter tests read `MSG_PREFIX_ENV` and `VERBOSE_ENV` from `conda_model_runtime.dispatch`, as the adapters themselves do, and the Laya tests build requests with `conda_model_runtime.decision`. Those imports remain until the runtime exposes a public adapter API. Don't add runtime dispatch, front-end or recipe checks here.
