@@ -18,6 +18,8 @@ from conda.plugins.types import (
 from conda_model_plugin import gpu_mem, subcommand, vram_gate
 from conda_model_runtime import cli, dispatch
 
+from tests.helpers import ADAPTER_ENGINE, adapter_descriptor, install_descriptor
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -207,6 +209,21 @@ def test_runtime_rejects_non_text_serve_before_materialization(monkeypatch):
     )
 
     assert cli._cmd_serve("/prefix", "vision", "127.0.0.1", "8080", None, []) == 1
+
+
+def test_plugin_chat_on_a_run_only_adapter_points_at_run(monkeypatch, capsys, tmp_path):
+    install_descriptor(tmp_path, adapter_descriptor("text-generation"))
+    pointer = {"model_id": "m", "task": "text-generation", "engine": ADAPTER_ENGINE}
+    monkeypatch.setattr(
+        subcommand,
+        "_load_pointers",
+        lambda prefix: {"m": dict(pointer, _pointer_path="ptr")},
+    )
+
+    assert subcommand._cmd_chat(str(tmp_path), "m") == 2
+    err = capsys.readouterr().err
+    assert "conda model run" in err
+    assert "serve" not in err  # the engine declares no serve path
 
 
 def test_runtime_text_dispatch_does_not_import_conda_or_plugin(tmp_path):

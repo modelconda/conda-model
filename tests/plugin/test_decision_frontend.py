@@ -2,7 +2,14 @@ from argparse import Namespace
 
 import pytest
 from conda_model_plugin import subcommand
-from conda_model_runtime import decision
+from conda_model_runtime import decision, dispatch
+
+from tests.helpers import (
+    ADAPTER_ENGINE,
+    adapter_descriptor,
+    adapter_serve_entry,
+    install_descriptor,
+)
 
 STATE = "Customer: I was charged twice for my order and nobody answers the phone."
 
@@ -109,3 +116,45 @@ def test_plugin_parser_wires_decide_and_run_flags():
     )
     run = parser.parse_args(["run", "laya-en-421m", "hi", "--noul", "r=It is."])
     assert (run.prompt, run.noul) == (["hi"], ["r=It is."])
+
+
+# --- a Python-adapter decision engine, resolved from an installed descriptor ---------------------
+
+
+@pytest.fixture
+def adapter_model(monkeypatch, tmp_path):
+    install_descriptor(
+        tmp_path,
+        adapter_descriptor("decision", serve={"decision": adapter_serve_entry()}),
+    )
+    pointer = {"model_id": "m", "task": "decision", "engine": ADAPTER_ENGINE}
+    monkeypatch.setattr(
+        subcommand,
+        "_load_pointers",
+        lambda prefix: {"m": dict(pointer, _pointer_path="ptr")},
+    )
+    monkeypatch.setattr(subcommand, "_ensure_weights", lambda ptr: "/w")
+    return str(tmp_path)
+
+
+def test_plugin_decide_and_serve_report_a_missing_adapter_python(adapter_model, capsys):
+    prefix = adapter_model
+
+    assert subcommand._cmd_decide(prefix, "m", _plugin_args(), STATE) == 1
+    assert subcommand._cmd_serve(prefix, "m", "127.0.0.1", "8080", None) == 1
+    err = capsys.readouterr().err
+    assert f"conda model decide: Python not found in {prefix}" in err
+    assert f"conda model serve: Python not found in {prefix}" in err
+
+
+def test_plugin_serves_a_decision_model(adapter_model, monkeypatch):
+    calls = []
+
+    def server(prefix, pointer, host, port, api_key, extra):
+        calls.append((prefix, pointer["model_id"], host, port, api_key, extra))
+        return 0
+
+    monkeypatch.setattr(dispatch, "serve_model", server)
+
+    assert subcommand._cmd_serve(adapter_model, "m", "127.0.0.1", "8081", "k") == 0
+    assert calls == [(adapter_model, "m", "127.0.0.1", "8081", "k", [])]

@@ -636,6 +636,35 @@ def test_onnx_declares_no_run_or_chat_path(tmp_path, schema_validator):
     assert dispatch._chat_handler_for(pointer, str(tmp_path)) is None
 
 
+@pytest.mark.parametrize(
+    "engine,task,serves",
+    [
+        ("airllm-engine", "text-generation", False),
+        ("diffusers-engine", "text-to-image", False),
+        ("laya-engine", "decision", True),
+    ],
+)
+def test_python_adapter_recipes_declare_only_their_task(
+    tmp_path, schema_validator, engine, task, serves
+):
+    descriptor = _recipe(engine)
+    schema_validator.validate(descriptor)
+    assert descriptor["run"] == {task: "python"}
+    _install(tmp_path, descriptor)
+    pointer = _pointer(engine, task=task)
+    handler = dispatch._run_handler_for(pointer, str(tmp_path))
+    assert handler.func is dispatch._run_python_adapter
+    assert handler.args == (descriptor["module"], task)
+    other = "decision" if task == "text-generation" else "text-generation"
+    assert (
+        dispatch._run_handler_for(_pointer(engine, task=other), str(tmp_path)) is None
+    )
+    assert dispatch._chat_handler_for(pointer, str(tmp_path)) is None
+    entry = dispatch.serve_entry(str(tmp_path), pointer)
+    assert entry == (descriptor["serve"][task] if serves else None)
+    assert dispatch.has_serve_path(str(tmp_path), pointer) is serves
+
+
 @pytest.mark.parametrize("frontend", [cli, subcommand], ids=["cm", "plugin"])
 @pytest.mark.parametrize("verb", ["run", "chat"])
 def test_onnx_frontends_report_no_path_before_materialization(
@@ -716,7 +745,8 @@ def test_decision_chat_advertises_only_compatible_serve_paths(
     path.write_text(json.dumps(pointer), encoding="utf-8")
     assert frontend._cmd_chat(str(tmp_path), pointer["model_id"], []) == 2
     error = capsys.readouterr().err
-    assert "decide" in error
+    verb = "cm" if frontend is cli else "conda model"
+    assert f"{verb} decide {pointer['model_id']}" in error
     assert ("endpoint:" in error) is (case == "valid")
     assert ("POST /custom/decision" in error) is (case == "valid")
     assert "Traceback" not in error
@@ -1901,8 +1931,26 @@ def test_env_auth_preserves_inherited_environment_and_does_not_leak_to_parent(
     assert recorder[1][1]["env"]["ENGINE_API_KEY"] == "inherited"
 
 
-def test_runtime_descriptor_support_stays_stdlib_only():
-    code = "from conda_model_runtime import engine_descriptor, dispatch; import sys; assert 'jsonschema' not in sys.modules; assert 'conda' not in sys.modules"
+def test_runtime_descriptor_support_stays_stdlib_only(tmp_path):
+    """Resolving every Python-adapter task imports neither the adapter nor conda, the plugin or a
+    framework. ``-S`` hides site-packages, so any such import would fail the child process."""
+    tasks = ("text-generation", "decision", "text-to-image")
+    _install(
+        tmp_path,
+        _descriptor(
+            module="fake_adapter", run=dict.fromkeys(tasks, "python"), serve={}
+        ),
+    )
+    code = f"""
+import sys
+from conda_model_runtime import cli, decision, dispatch, engine_descriptor, gc
+for task in {tasks!r}:
+    pointer = {{"engine": "test-engine", "task": task}}
+    handler = dispatch._run_handler_for(pointer, {str(tmp_path)!r})
+    assert handler.func is dispatch._run_python_adapter, task
+for name in ("jsonschema", "conda", "conda_model_plugin", "fake_adapter", "torch"):
+    assert name not in sys.modules, name
+"""
     subprocess.run(
         [sys.executable, "-S", "-c", code],
         env=dict(os.environ, PYTHONPATH=str(ROOT / "runtime")),
