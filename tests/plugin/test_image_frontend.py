@@ -4,6 +4,8 @@ from argparse import Namespace
 import pytest
 from conda_model_plugin import subcommand
 
+from tests.helpers import ADAPTER_ENGINE, adapter_descriptor, install_descriptor
+
 
 @pytest.fixture
 def image_model(monkeypatch):
@@ -73,3 +75,27 @@ def test_plugin_execute_reads_the_output_flag(image_model, monkeypatch):
 
     assert subcommand.execute(args) == 0
     assert image_model == [("/p", "/w", "fox", "out.png", [])]
+
+
+def test_plugin_chat_and_serve_refuse_an_image_model(monkeypatch, capsys, tmp_path):
+    install_descriptor(tmp_path, adapter_descriptor("text-to-image"))
+    pointer = {"model_id": "m", "task": "text-to-image", "engine": ADAPTER_ENGINE}
+    monkeypatch.setattr(
+        subcommand,
+        "_load_pointers",
+        lambda prefix: {"m": dict(pointer, _pointer_path="ptr")},
+    )
+    monkeypatch.setattr(
+        subcommand,
+        "_ensure_weights",
+        lambda ptr, **k: (_ for _ in ()).throw(AssertionError("must not materialize")),
+    )
+
+    assert subcommand._cmd_chat(str(tmp_path), "m") == 2
+    err = capsys.readouterr().err
+    assert "text-to-image model -- there's no chat mode" in err
+    assert 'conda model run m "a red fox in snow"' in err
+    assert "vision" not in err
+
+    assert subcommand._cmd_serve(str(tmp_path), "m", "127.0.0.1", "8080", None) == 1
+    assert "has no serve path" in capsys.readouterr().err
