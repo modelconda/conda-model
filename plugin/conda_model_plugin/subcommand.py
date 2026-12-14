@@ -567,21 +567,8 @@ def _cmd_run(
         return 1
     if handler is None:
         _err(
-            f"conda model: '{model}' ({task} on '{engine}') is solve/gate-only in this POC."
+            f"conda model: '{model}' has no run handler for {task} on {engine}. Inspect it with `conda model info {model}`."
         )
-        _err(
-            "  Running is wired for: text-generation (llama.cpp GGUF all platforms, MLX on Apple,"
-        )
-        _err("  vLLM on a CUDA box, AirLLM safetensors), speech-to-text (whisper.cpp),")
-        _err(
-            "  image-text-to-text (llama.cpp vision), text-to-image (diffusers), and decision"
-        )
-        _err("  (laya-engine, llamacpp-engine).")
-        _err(
-            "  onnx installs and gates on hardware but ships no run path here; the pointer's"
-        )
-        _err("  engine/task fields mean adding one later is a localized change.")
-        _err("  (The install succeeded -- see `conda model info " + model + "`.)")
         return 1
 
     # A decision model's input is a state plus typed questions, not a prompt: same flags as `decide`.
