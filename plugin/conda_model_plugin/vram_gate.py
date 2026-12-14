@@ -32,7 +32,9 @@ import re
 import sys
 from collections import deque
 
-from conda.exceptions import CondaError
+from conda.exceptions import CondaError, InvalidMatchSpec
+from conda.models.match_spec import MatchSpec
+from conda.models.records import PackageRecord
 
 from . import gpu_mem
 
@@ -48,30 +50,9 @@ class CondaModelMemoryError(CondaError):
     """
 
 
-# Matches a `__gpu_mem >=N` (raw-string) or `__gpu_mem[version='>=N']` (MatchSpec bracket-form)
-# constrains entry; captures the operator (`>=` or strict `>`) and the integer GiB floor. `\D*?`
-# lazily bridges whatever separates the name from the operator (space, `[version='`, ...).
-_FLOOR_RE = re.compile(r"__gpu_mem\D*?(>=?)\s*(\d+)")
-
 # Leading run of a depends/constrains spec up to the first space or version/build/bracket operator --
 # i.e. the bare package name from "name", "name >=1", "name[version='>=1']", "name 1.* h_0", etc.
 _DEP_NAME_RE = re.compile(r"[\s\[<>=!~|]")
-
-
-def _floor_of(prec) -> tuple[str, int] | None:
-    """The strictest ``__gpu_mem`` floor declared in a package's ``constrains``, as (op, GiB).
-
-    Between entries with the same GiB value, strict ``>`` beats ``>=`` (it excludes the boundary).
-    Returns None when no floor is declared.
-    """
-    best: tuple[str, int] | None = None
-    for entry in getattr(prec, "constrains", None) or ():
-        m = _FLOOR_RE.search(str(entry))
-        if m:
-            op, n = m.group(1), int(m.group(2))
-            if best is None or n > best[1] or (n == best[1] and op == ">"):
-                best = (op, n)
-    return best
 
 
 def _gate_disabled() -> bool:
@@ -159,16 +140,12 @@ def _render_tree(violations, link_precs, have, color) -> str:
     """
     # Group violations by their requester chain so `conda install doc-summarizer whisper…` renders one
     # branch per requested package rather than a flat wall of models.
-    branches: list[tuple[list[str], str, int]] = [
-        (_requester_chain(prec, link_precs), f"{op}{n}", n)
-        for prec, op, n in violations
-    ]
-    branches.sort(
-        key=lambda b: (-b[2], b[0])
-    )  # strictest floor first, then name for stability
+    branches = sorted(
+        (_requester_chain(prec, link_precs), spec) for prec, spec in violations
+    )
 
     lines: list[str] = []
-    for i, (chain, floor_str, _n) in enumerate(branches):
+    for i, (chain, floor_str) in enumerate(branches):
         last_branch = i == len(branches) - 1
         b_conn = _ELBOW if last_branch else _TEE
         b_cont = _GAP if last_branch else _PIPE
@@ -201,33 +178,37 @@ def check(link_precs, unlink_precs=()) -> str | None:
     if _gate_disabled():
         return None
 
-    floored = [
-        (prec, f) for prec in (link_precs or ()) if (f := _floor_of(prec)) is not None
-    ]
+    floored = []
+    for prec in link_precs or ():
+        for entry in getattr(prec, "constrains", ()) or ():
+            if "__gpu_mem" not in str(entry):
+                continue
+            try:
+                spec = MatchSpec(entry)
+            except InvalidMatchSpec:
+                continue
+            if spec.get_exact_value("name") == "__gpu_mem":
+                floored.append((prec, spec))
     if not floored:
         return None  # nothing to gate
 
     detected = gpu_mem.detect_vram_gib()
     if detected is None:
         return None  # VRAM not reported -> PROCEED (pixi/mamba/no-GPU/plugin-absent)
-    have = int(detected)
+    gpu = PackageRecord.virtual_package("__gpu_mem", str(detected), "0")
 
     violations = [
-        (prec, op, n)
-        for prec, (op, n) in floored
-        if (have < n) or (op == ">" and have == n)
+        (prec, spec.version or "*") for prec, spec in floored if not spec.match(gpu)
     ]
     if not violations:
         return None  # every floor satisfied
 
     color = _use_color()
-    tree = _render_tree(violations, link_precs, have, color)
-    # The class name (CondaModelMemoryError) is conda's printed prefix, so the message itself does not
-    # repeat "conda-model". Keep "below the required floor" verbatim -- tests (F2g) and users key on it.
+    tree = _render_tree(violations, link_precs, detected, color)
     header = _paint("refusing to install", _BOLD, color)
     return (
         f"{header}\n"
-        f"detected GPU memory {have} GiB is below the required floor:\n\n"
+        f"detected GPU memory {detected} GiB does not satisfy the package constraints:\n\n"
         f"{tree}\n\n"
         "Set CONDA_OVERRIDE_GPU_MEM=<GiB> to resolve as if more VRAM were present "
         "(e.g. CI building an artifact for a larger deployment host), "
