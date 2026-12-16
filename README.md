@@ -93,7 +93,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1127  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1128  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -106,7 +106,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1127
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1128
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.6.0-...
 ```
@@ -119,10 +119,7 @@ bracket, such as `conda install "qwen2.5-0.5b[build=gguf_q80_*]"`.
 
 On Apple Silicon the classic solver weighs tracked features before build numbers, and MLX's NumPy
 dependency pulls in the `nomkl` feature — so a bare classic solve can pick MLX over the higher GGUF
-tier. Use libmamba, full repodata, or an explicit build glob when the format matters. The same
-applies to `laya-en-421m`: its default interim `laya_f16` build needs PyTorch, whose NumPy pulls in
-`nomkl`, so a bare classic solve can pick a GGUF build instead. Full repodata does not change that;
-use libmamba or `conda install "laya-en-421m[build=laya_*]"`.
+tier. Use libmamba, full repodata, or an explicit build glob when the format matters.
 
 ##### Layer streaming with AirLLM: `[build=safetensors_*]`
 
@@ -134,7 +131,7 @@ still installs:
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install --dry-run -c ./channel -c defaults "llama-3.3-70b[build=gguf_*]"
 CondaModelMemoryError: refusing to install ... llama-3.3-70b needs __gpu_mem >=48 GiB
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install -c ./channel -c defaults "llama-3.3-70b[build=safetensors_*]"
-  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_120
+  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_121
   airllm-engine        channel::airllm-engine-0.1.0-h13
   conda-model-airllm   channel::conda-model-airllm-0.1.0-py_13
   airllm               channel::airllm-4.0.0-py_1
@@ -187,42 +184,13 @@ progress bar per token) with no status line.
 ##### Decisions: `conda model decide`
 
 `laya-en-421m` is a **decision** model: it reads a state and answers typed questions with calibrated
-probabilities in one forward pass, generating nothing. Its default build, on both channels, runs on
-the interim `laya-engine` (Laya's reference runtime) on CPU, MPS or CUDA, on every platform:
+probabilities in one forward pass, generating nothing. It runs on llama.cpp's own `llama-server`,
+from either channel. `decide` starts a `llama-server` for one request and stops it again:
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1114
-  laya-engine       channel::laya-engine-0.1.0-h13
-  conda-model-laya  channel::conda-model-laya-0.1.0-py_11
-  laya              channel::laya-0.3.23-py_2
-  pytorch           pkgs/main::pytorch-...
-$ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
-    --choice department=billing,technical,shipping --score urgency=low,medium,high
-✓ laya-en-421m  2 questions answered in 6s
-QUESTION    ANSWER              CONFIDENCE  PROBABILITIES
-department  billing             0.98        billing=0.98 shipping=0.01 technical=0.00
-urgency     low (score 0.60)    0.60        low=0.60 medium=0.20 high=0.20
-```
-
-Questions are `--choice ID=a,b,c`, `--score ID=low,…,high`, and `--noul ID="statement"` (true or
-false?), each repeatable. `--ask ID="…"` sets instructions, `--questions FILE` takes a full systemone
-`questions` object, and `--json` prints the raw response. The state can be text, `@file`, or `-`.
-`conda model serve laya-en-421m` exposes the same model as the `POST /v1/systemone`
-endpoint (plus `/v1/systemone/batch` and `/health`). Under pixi, `cm decide` and `cm serve` work
-the same way.
-
-###### GGUF on llama.cpp (main channel)
-
-On the main channel `laya-en-421m` also has GGUF builds (`gguf_q80_*`, `gguf_bf16_*`), answered by
-llama.cpp 0.6.0's own `llama-server`. They matched the interim build on a fixed probe set
-(`scripts/parity.py`), but they are opt-in: select them with `--engine llamacpp` or
-`[build=gguf_*]`. `decide` starts a `llama-server` for one request and stops it again:
-
-```console
-$ conda install --override-channels -c ./channel -c defaults "laya-en-421m[build=gguf_*]"
-  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_114
-  llamacpp-engine   channel::llamacpp-engine-0.3.0-h20
+  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_1115
+  llamacpp-engine   channel::llamacpp-engine-0.3.0-h21
   llama.cpp         pkgs/main::llama.cpp-0.6.0-...
 $ conda model decide laya-en-421m "Customer: I was charged twice for my order and nobody answers the phone." \
     --choice department=billing,technical,shipping --score "urgency=can wait,this week,today,right now"
@@ -231,6 +199,12 @@ QUESTION    ANSWER                  CONFIDENCE  PROBABILITIES
 department  billing                 0.97        billing=0.98 shipping=0.01 technical=0.00
 urgency     right now (score 2.52)  0.52        can wait=0.02 this week=0.06 today=0.30 right now=0.62
 ```
+
+Questions are `--choice ID=a,b,c`, `--score ID=low,…,high`, and `--noul ID="statement"` (true or
+false?), each repeatable. `--ask ID="…"` sets instructions, `--questions FILE` takes a full systemone
+`questions` object, and `--json` prints the raw response. The state can be text, `@file`, or `-`.
+Under pixi, `cm decide` and `cm serve` work the same way. The default build is Q8_0. Select the
+BF16 build with `[build=gguf_bf16_*]`.
 
 Native llama-server flags go after `--`. `conda model serve laya-en-421m` on a GGUF build runs the
 same server in the foreground, so the endpoint is llama.cpp's own:
@@ -243,18 +217,16 @@ $ curl -s http://127.0.0.1:8080/v1/systemone -H 'Content-Type: application/json'
                                  "criteria": {"billing": null, "technical": null, "shipping": null}}}}'
 ```
 
-That endpoint takes llama-server's request shape, which is narrower than Laya's app. That is why
-the GGUF builds are not the default yet:
+That endpoint takes llama-server's request shape, which is narrower than Laya's own app:
 
-- Choice `criteria` must be an object of label → description; Laya also takes a list of labels.
+- Choice `criteria` must be an object of label → description, not a list of labels.
 - Noul `criteria` keys must be exactly `"true"` and `"false"`; other spellings are ignored.
 - Score questions take 2–10 levels.
 - There is no `/v1/systemone/batch`, and no `option_order` or `labels` fields.
 
 `conda model decide` normalizes the first two before it sends a request, and refuses (on every
 engine) noul keys that differ only in case, such as `true` and `TRUE`. The same verbs work for
-the other GGUF decision models (`julia-1`, `kev-0.8b`, `kev-4b`, `lev`). All GGUF decision builds
-are main-channel only: conda-forge's `llama.cpp` predates `/v1/systemone`.
+the other GGUF decision models (`julia-1`, `kev-0.8b`, `kev-4b`, `lev`).
 
 ##### Image generation: `text-to-image`
 
@@ -303,8 +275,7 @@ install` (no repodata changes, resolves to the exact builds above):
 | `conda model install qwen2.5-0.5b --engine mlx` | `qwen2.5-0.5b[build=mlx_*]` |
 | `conda model install qwen2.5-7b --engine vllm` | `qwen2.5-7b[build=gptq_*]` (refuses off a CUDA box) |
 | `conda model install llama-3.3-70b --engine airllm` | `llama-3.3-70b[build=safetensors_*]` |
-| `conda model install laya-en-421m --engine llamacpp` | `laya-en-421m[build=gguf_*]` (main channel) |
-| `conda model install laya-en-421m --engine laya` | `laya-en-421m[build=laya_*]` |
+| `conda model install laya-en-421m --engine llamacpp` | `laya-en-421m[build=gguf_*]` |
 | `conda model install z-image-turbo --engine diffusers` | `z-image-turbo[build=diffusers_*]` |
 
 The vLLM/GPTQ packages require Linux x86-64, Python 3.11 or 3.12, and compatible CUDA hardware.

@@ -142,7 +142,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       osx-arm64:
@@ -253,7 +252,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       win-64:
@@ -350,7 +348,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
   compat314:
@@ -495,7 +492,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       osx-arm64:
@@ -623,7 +619,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       win-64:
@@ -738,7 +733,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
   default:
@@ -871,7 +865,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       osx-arm64:
@@ -988,7 +981,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       win-64:
@@ -1092,7 +1084,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
   dev:
@@ -1237,7 +1228,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       osx-arm64:
@@ -1366,7 +1356,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
       win-64:
@@ -1482,7 +1471,6 @@ environments:
       - pypi: ./apps/report-writer
       - pypi: ./engines/airllm
       - pypi: ./engines/diffusers
-      - pypi: ./engines/laya
       - pypi: ./plugin
       - pypi: ./runtime
   docs:
@@ -10702,9 +10690,6 @@ packages:
   requires_python: '>=3.10'
 - pypi: ./engines/diffusers
   name: conda-model-diffusers
-  requires_python: '>=3.10'
-- pypi: ./engines/laya
-  name: conda-model-laya
   requires_python: '>=3.10'
 - pypi: ./plugin
   name: conda-model

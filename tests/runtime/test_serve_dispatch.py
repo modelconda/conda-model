@@ -57,9 +57,13 @@ def test_serve_resolver_never_infers_or_swaps_engines(tmp_path):
     )
 
 
-def _descriptor(engine: str, *, forge: bool = False) -> dict:
-    filename = "conda-model-engine-forge.json" if forge else "conda-model-engine.json"
-    return json.loads((FIXTURES / engine / filename).read_text(encoding="utf-8"))
+def _descriptor(engine: str, *, decision: bool = True) -> dict:
+    path = FIXTURES / engine / "conda-model-engine.json"
+    descriptor = json.loads(path.read_text(encoding="utf-8"))
+    if not decision:
+        descriptor["run"].pop("decision")
+        descriptor["serve"].pop("decision")
+    return descriptor
 
 
 def _install_decision(prefix: Path, descriptor: dict) -> dict:
@@ -100,11 +104,9 @@ def _forbid_materialization_and_launch(monkeypatch):
     monkeypatch.setattr(dispatch.subprocess, "run", forbidden)
 
 
-@pytest.mark.parametrize("ecosystem", ["main", "forge"])
-def test_llamacpp_text_paths_remain_available_on_both_ecosystems(tmp_path, ecosystem):
-    _install_decision(
-        tmp_path, _descriptor("llamacpp-engine", forge=ecosystem == "forge")
-    )
+@pytest.mark.parametrize("decision", [True, False])
+def test_llamacpp_text_paths_do_not_depend_on_decision_support(tmp_path, decision):
+    _install_decision(tmp_path, _descriptor("llamacpp-engine", decision=decision))
     pointer = {"engine": "llamacpp-engine", "task": "text-generation"}
     prefix = str(tmp_path)
     assert dispatch._run_handler_for(pointer, prefix) is dispatch._run_llamacpp
@@ -132,10 +134,12 @@ def test_supported_decision_capability_is_visible_without_materialization(
 
 
 @pytest.mark.parametrize("frontend", [cli, subcommand], ids=["cm", "plugin"])
-def test_forge_llamacpp_refuses_decision_without_fetch_or_server(
+def test_engine_without_decision_refuses_without_fetch_or_server(
     tmp_path, monkeypatch, capsys, frontend
 ):
-    pointer = _install_decision(tmp_path, _descriptor("llamacpp-engine", forge=True))
+    pointer = _install_decision(
+        tmp_path, _descriptor("llamacpp-engine", decision=False)
+    )
     prefix = str(tmp_path)
     _forbid_materialization_and_launch(monkeypatch)
     assert dispatch._run_handler_for(pointer, prefix) is None
