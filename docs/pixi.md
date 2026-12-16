@@ -50,8 +50,8 @@ The `cm` CLI supports `list`, `run`, `chat`, `decide`, `serve`, `fetch`, and `gc
 `info`/`search`. Use `cm list` for installed model names or `cm list --json` for the
 [installed-model inventory](reference/commands.md#installed-model-inventory). Channel discovery and
 full pointer inspection stay with pixi (see below). Descriptor-driven `serve` reads the descriptor
-installed by the engine package; `run`, `chat`, and `decide` continue to use the shared runtime
-dispatch code.
+installed by the engine package; `run`, `chat`, and `decide` continue to use the dispatch code in
+`conda-model-core`.
 
 ## Prefetch in CI with `fetch`
 
@@ -85,7 +85,7 @@ Run it inside the workspace (or pass `-c ./channel`) so the local channel is in 
 ## GC is manual under pixi
 
 pixi runs no uninstall hook, so cache reclamation is manual. The pointer must be gone before GC can
-recognize its runtime-created weight files as orphaned. Keep the runtime as an explicit dependency,
+recognize its materialized weight files as orphaned. Keep `conda-model-core` as an explicit dependency,
 remove the model, then run GC:
 
 ```bash

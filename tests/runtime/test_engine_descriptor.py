@@ -1649,7 +1649,7 @@ def test_new_vocabulary_requires_frontend_runtime_upgrade(
     )
     assert status == 1
     error = capsys.readouterr().err
-    assert "Upgrade the conda-model runtime" in error
+    assert "Upgrade conda-model-core in the frontend" in error
     assert "Traceback" not in error
 
 

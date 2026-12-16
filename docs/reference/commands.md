@@ -1,7 +1,7 @@
 # Commands and environments
 
 The optional `conda model` plugin runs in the conda host. Select the target
-environment with `-p` or `-n`. The plugin calls the same runtime as `cm` and
+environment with `-p` or `-n`. The plugin calls the same `conda-model-core` code as `cm` and
 packaged applications.
 
 | Task | Host-plugin command | Plugin-free equivalent in the target environment |
