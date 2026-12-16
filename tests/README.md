@@ -16,7 +16,7 @@ Channel tasks rebuild their output directories, deleting existing contents excep
 
 4. **Release and hardware checks:** run these manually when needed or via their dedicated CI jobs, using built channels and suitable hardware:
    - `pixi run -e package python scripts/test_mlx.py` installs the MLX build on osx-arm64, verifies its materialized files and runs offline inference; e2e's `mlx-e2e` builds the channel and runs it.
-   - `python scripts/parity.py laya-en-421m 'gguf_bf16_*' 'gguf_q80_*' --probes recipes/laya-en-421m/probes.json` compares decision answers from two builds within specified tolerances, installing them or reusing `--env-a` and `--env-b`. e2e's `decision-gguf` job runs it on both ecosystems.
+   - `python scripts/parity.py laya-en-421m 'gguf_bf16_*' 'gguf_q80_*' --probes recipes/laya-en-421m/probes.json` compares decision answers from two builds within specified tolerances, installing them or reusing `--env-a` and `--env-b`. e2e's `decision-gguf` job runs it on the main channel.
    - `pixi run -e package python scripts/test_standalone.py --executable <path>` checks bootstrap of a built standalone executable; add `--with-model` for download and warm offline inference, or `--expect-packaged-model` for package-owned weights and first-run offline inference. The reusable [standalone-build.yml](../.github/workflows/standalone-build.yml) `build` job verifies the signature and checksums and runs the script, called by `build` in [standalone.yml](../.github/workflows/standalone.yml) for the thin artifact and [standalone-offline.yml](../.github/workflows/standalone-offline.yml) for packaged weights.
 
 ## Where to add a test
