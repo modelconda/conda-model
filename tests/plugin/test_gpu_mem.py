@@ -2,9 +2,9 @@ import sys
 import types
 from types import SimpleNamespace
 
-import conda_model_plugin
+import conda_model
 import pytest
-from conda_model_plugin import gpu_mem, vram_gate
+from conda_model import gpu_mem, vram_gate
 
 GIB = 1024**3
 
@@ -89,7 +89,7 @@ def test_gpu_mem_is_omitted_and_install_allowed_without_a_detector(monkeypatch):
     model = SimpleNamespace(name="model", constrains=["__gpu_mem >=16"], depends=[])
 
     assert gpu_mem.detect_vram_gib() is None
-    assert list(conda_model_plugin.conda_virtual_packages()) == []
+    assert list(conda_model.conda_virtual_packages()) == []
     assert vram_gate.check([model]) is None
 
 
@@ -109,7 +109,7 @@ def test_empty_or_zero_override_suppresses_detection(monkeypatch, override):
     monkeypatch.setenv("CONDA_OVERRIDE_GPU_MEM", override)
 
     assert gpu_mem.detect_vram_gib() is None
-    assert list(conda_model_plugin.conda_virtual_packages()) == []
+    assert list(conda_model.conda_virtual_packages()) == []
 
 
 def test_unsetting_the_override_restores_detection(monkeypatch):

@@ -11,15 +11,15 @@ from pathlib import Path
 import pytest
 from conda.base.context import reset_context
 from conda.cli.main import main_subshell
-from conda_model_plugin import subcommand
-from conda_model_runtime import cli, dispatch, ensure, fetch, gc, paths
-from conda_model_runtime.exceptions import (
+from conda_model import subcommand
+from conda_model_core import cli, dispatch, ensure, fetch, gc, paths
+from conda_model_core.exceptions import (
     AppError,
     DecisionEngineError,
     EngineDescriptorError,
     PointerValidationError,
 )
-from conda_model_runtime.inventory import inventory
+from conda_model_core.inventory import inventory
 
 REVISION = "1" * 40
 
@@ -533,7 +533,7 @@ def guarded(name, *args, **kwargs):
         raise AssertionError(name)
     return original(name, *args, **kwargs)
 builtins.__import__ = guarded
-from conda_model_runtime.inventory import inventory
+from conda_model_core.inventory import inventory
 assert callable(inventory)
 """
 

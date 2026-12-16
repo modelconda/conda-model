@@ -35,8 +35,8 @@ conda = ">=25.5"
 nvidia-ml-py = "*"
 
 [tool.pixi.pypi-dependencies]
-conda-model-runtime = { path = "runtime", editable = true }
-conda-model-plugin = { path = "plugin", editable = true }
+conda-model-core = { path = "runtime", editable = true }
+conda-model = { path = "plugin", editable = true }
 conda-model-airllm = { path = "engines/airllm", editable = true }
 conda-model-laya = { path = "engines/laya", editable = true }
 conda-model-diffusers = { path = "engines/diffusers", editable = true }
@@ -109,8 +109,8 @@ conda-spawn = ">=0.2"
 # Optional project tooling, never installed into the model runtime.
 [tool.pixi.feature.workspace.pypi-dependencies]
 conda-workspaces = "==0.11.0"
-conda-model-plugin = { path = "plugin", editable = true }
-conda-model-runtime = { path = "runtime", editable = true }
+conda-model = { path = "plugin", editable = true }
+conda-model-core = { path = "runtime", editable = true }
 
 [tool.pixi.feature.workspace.tasks]
 demo-prepare = { cmd = "bash demos/demo.sh prepare", description = "Prepare isolated application and workspace demos" }

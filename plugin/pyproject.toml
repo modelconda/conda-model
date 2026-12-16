@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "conda-model-plugin"
+name = "conda-model"
 version = "0.1.0"
 description = "POC conda plugin: registers the __gpu_mem virtual package so the solver can gate installs on GPU VRAM"
 requires-python = ">=3.10"
@@ -12,13 +12,13 @@ dependencies = [
     # "conda >=25.5",
     # The conda-free fetch/run mechanism the plugin single-sources (fetch.py shims over it; the run
     # verb calls its ensure_weights). Same package every *-engine depends on.
-    "conda-model-runtime",
+    "conda-model-core",
     # Pure Python NVML bindings. Apple Silicon detection uses the native Metal framework directly.
     "nvidia-ml-py",
 ]
 
 [project.entry-points.conda]
-conda-model = "conda_model_plugin"
+conda-model = "conda_model"
 
 [tool.setuptools]
-packages = ["conda_model_plugin"]
+packages = ["conda_model"]

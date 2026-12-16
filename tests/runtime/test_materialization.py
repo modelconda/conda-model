@@ -10,13 +10,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import announce, subcommand
-from conda_model_plugin import (
+from conda_model import announce, subcommand
+from conda_model import (
     fetch as plugin_fetch,
 )
-from conda_model_plugin import gc as plugin_gc
-from conda_model_plugin.prefetch import PrefetchWeightsAction
-from conda_model_runtime import cli, ensure, fetch, gc, paths
+from conda_model import gc as plugin_gc
+from conda_model.prefetch import PrefetchWeightsAction
+from conda_model_core import cli, ensure, fetch, gc, paths
 
 from tests.helpers import file_entry as _file
 from tests.helpers import pointer as _pointer
@@ -897,7 +897,7 @@ def test_pending_downloads_size_only_never_hashes(
 def test_default_install_notice_never_hashes_or_downloads(
     tmp_path, monkeypatch, capsys, cached_present
 ):
-    from conda_model_plugin import prefetch
+    from conda_model import prefetch
 
     payload = b"verified"
     file = _file("model.gguf", payload)
@@ -953,7 +953,7 @@ def test_default_install_notice_never_hashes_or_downloads(
 
 
 def test_optional_prefetch_uses_transaction_target_prefix(monkeypatch):
-    from conda_model_plugin import prefetch
+    from conda_model import prefetch
 
     monkeypatch.setenv("CONDA_MODEL_PREFETCH", "1")
     monkeypatch.setattr(

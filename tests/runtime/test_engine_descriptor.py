@@ -10,9 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import subcommand
-from conda_model_runtime import cli, dispatch, engine_descriptor, ensure, llama_server
-from conda_model_runtime.exceptions import (
+from conda_model import subcommand
+from conda_model_core import cli, dispatch, engine_descriptor, ensure, llama_server
+from conda_model_core.exceptions import (
     AppError,
     DecisionEngineArgsError,
     DecisionEngineError,
@@ -1487,8 +1487,8 @@ def test_historical_validator_accepts_current_extensions(historical_tree):
         historical_tree / "runtime" / "conda_model_runtime" / "engine_descriptor.py"
     ).read_text(encoding="utf-8")
     namespace = {
-        "__name__": "conda_model_runtime._historical_descriptor",
-        "__package__": "conda_model_runtime",
+        "__name__": "conda_model_core._historical_descriptor",
+        "__package__": "conda_model_core",
     }
     exec(compile(source, "historical_engine_descriptor.py", "exec"), namespace)
     for path in RECIPE_DESCRIPTORS:
@@ -1943,12 +1943,12 @@ def test_runtime_descriptor_support_stays_stdlib_only(tmp_path):
     )
     code = f"""
 import sys
-from conda_model_runtime import cli, decision, dispatch, engine_descriptor, gc
+from conda_model_core import cli, decision, dispatch, engine_descriptor, gc
 for task in {tasks!r}:
     pointer = {{"engine": "test-engine", "task": task}}
     handler = dispatch._run_handler_for(pointer, {str(tmp_path)!r})
     assert handler.func is dispatch._run_python_adapter, task
-for name in ("jsonschema", "conda", "conda_model_plugin", "fake_adapter", "torch"):
+for name in ("jsonschema", "conda", "conda_model", "fake_adapter", "torch"):
     assert name not in sys.modules, name
 """
     subprocess.run(

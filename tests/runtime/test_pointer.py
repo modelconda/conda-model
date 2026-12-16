@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import jsonschema
 import pytest
-from conda_model_plugin import announce, subcommand
-from conda_model_runtime import cli, ensure
+from conda_model import announce, subcommand
+from conda_model_core import cli, ensure
 
 from tests.helpers import REVISION
 from tests.helpers import file_entry as _file
@@ -530,8 +530,8 @@ def test_demo_package_builder_uses_runtime_validation():
 
     assert "rm -rf" not in build_channel["PRE_UNLINK"]
     assert "rmdir /S" not in build_channel["PRE_UNLINK_BAT"]
-    assert "conda_model_runtime.gc" in build_channel["PRE_UNLINK"]
-    assert "conda_model_runtime.gc" in build_channel["PRE_UNLINK_BAT"]
+    assert "conda_model_core.gc" in build_channel["PRE_UNLINK"]
+    assert "conda_model_core.gc" in build_channel["PRE_UNLINK_BAT"]
 
 
 def test_demo_package_builder_places_native_pre_unlink_hooks():

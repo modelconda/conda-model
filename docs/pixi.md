@@ -3,7 +3,7 @@
 The same packages install under [pixi](https://pixi.sh) and mamba with no conda plugin.
 That shows the design is a *packaging convention* rather than a conda feature:
 resolution, install, and the weights handoff are all ordinary package mechanics. The `cm` command
-that drives them comes from the manager-neutral `conda-model-runtime` package, so it runs under any
+that drives them comes from the manager-neutral `conda-model-core` package, so it runs under any
 of conda, mamba, or pixi. This page uses pixi as the worked example.
 
 ## What made it manager-agnostic
@@ -15,7 +15,7 @@ Two mechanisms were originally conda-only. Both were reworked so a plain `pixi a
   under conda plus the plugin. Conda-libmamba-solver 26.7 and newer enforce it natively when the
   plugin reports `__gpu_mem`. Earlier solver releases and the classic solver use the plugin's
   post-solve compatibility check.
-- **Weight fetching left the post-link script.** It lives in the conda-free `conda-model-runtime`
+- **Weight fetching left the post-link script.** It lives in the conda-free `conda-model-core`
   package, which fetches lazily on first use. So the pointer lands as ordinary package content and
   weights materialize on the first run.
 
@@ -25,7 +25,7 @@ only the exact value `"1"` enables it, while unset or any other value leaves it 
 mode skips prefetch even with opt-in, and its failures never abort installation. Pixi and mamba do
 not run that hook; use `cm fetch` to prepare weights explicitly.
 
-`conda-model-runtime` ships the `cm` command, which mirrors the overlapping plugin verbs using the
+`conda-model-core` ships the `cm` command, which mirrors the overlapping plugin verbs using the
 *same* shared dispatch code. So a one-line task alias reads exactly like the conda side:
 
 ```toml
@@ -89,7 +89,7 @@ recognize its runtime-created weight files as orphaned. Keep the runtime as an e
 remove the model, then run GC:
 
 ```bash
-pixi add conda-model-runtime
+pixi add conda-model-core
 pixi remove qwen2.5-0.5b
 pixi run model gc
 ```

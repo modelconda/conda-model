@@ -4,8 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import subcommand
-from conda_model_runtime import (
+from conda_model import subcommand
+from conda_model_core import (
     cli,
     dispatch,
     engine_descriptor,
@@ -13,7 +13,7 @@ from conda_model_runtime import (
     inventory,
     llama_server,
 )
-from conda_model_runtime.exceptions import EngineDescriptorError
+from conda_model_core.exceptions import EngineDescriptorError
 
 ROOT = Path(__file__).resolve().parents[2]
 

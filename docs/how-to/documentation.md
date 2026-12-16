@@ -47,7 +47,7 @@ use VHS's public publishing command for this internal project.
 
 Recordings are generated on osx-arm64 from source commit `1633433`
 with the documentation changes in this checkout, conda-workspaces 0.11.0,
-`doc-summarizer` 2.1.0 `py_8`, `conda-model-runtime` 0.1.0 `py_7`, and llama.cpp
+`doc-summarizer` 2.1.0 `py_8`, `conda-model-core` 0.1.0 `py_7`, and llama.cpp
 0.3.0.10760. The current native runtime can include its banner and timing output
 alongside the summary, which remains visible in the recordings.
 As in conda-workspaces, setup is hidden and the visible tape shows individual

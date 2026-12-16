@@ -1,5 +1,5 @@
 import pytest
-from conda_model_plugin import install
+from conda_model import install
 
 
 @pytest.mark.parametrize("engine", ["laya", "laya-engine", "LAYA"])

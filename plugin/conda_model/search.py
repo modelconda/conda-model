@@ -136,9 +136,7 @@ def _load_channeldata(records) -> dict[str, str]:
     for root in _channel_roots(records):
         url = f"{root}/channeldata.json"
         try:
-            req = urllib.request.Request(
-                url, headers={"User-Agent": "conda-model-plugin"}
-            )
+            req = urllib.request.Request(url, headers={"User-Agent": "conda-model"})
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.load(resp)
         except Exception:

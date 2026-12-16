@@ -5,9 +5,9 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import subcommand
-from conda_model_runtime import cli, dispatch
-from conda_model_runtime.exceptions import EngineDescriptorError
+from conda_model import subcommand
+from conda_model_core import cli, dispatch
+from conda_model_core.exceptions import EngineDescriptorError
 
 from tests.helpers import pointer as make_pointer
 
@@ -231,8 +231,8 @@ def test_real_windows_batch_wrapper_never_creates_marker(tmp_path):
     wrapper.write_text(f'@echo off\r\n>"{marker}" echo launched\r\n', encoding="utf-8")
     _install(tmp_path, _descriptor())
     script = (
-        "from conda_model_runtime import dispatch\n"
-        "from conda_model_runtime.exceptions import EngineDescriptorError\n"
+        "from conda_model_core import dispatch\n"
+        "from conda_model_core.exceptions import EngineDescriptorError\n"
         f"pointer = {_pointer()!r}\n"
         "try:\n"
         f"    dispatch.serve_model({str(tmp_path)!r}, pointer, 'localhost', '8000', None)\n"

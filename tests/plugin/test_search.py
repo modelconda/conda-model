@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import search
+from conda_model import search
 
 
 def _record(
@@ -113,9 +113,9 @@ def test_load_channeldata_deduplicates_roots_and_extracts_descriptions(monkeypat
         "c": "Fallback",
     }
     assert calls == [
-        ("https://example.invalid/channel/channeldata.json", "conda-model-plugin", 10),
-        ("https://other.invalid/channel/channeldata.json", "conda-model-plugin", 10),
-        ("https://missing.invalid/channel/channeldata.json", "conda-model-plugin", 10),
+        ("https://example.invalid/channel/channeldata.json", "conda-model", 10),
+        ("https://other.invalid/channel/channeldata.json", "conda-model", 10),
+        ("https://missing.invalid/channel/channeldata.json", "conda-model", 10),
     ]
 
 

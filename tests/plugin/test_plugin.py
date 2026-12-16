@@ -6,7 +6,7 @@ from importlib.metadata import distribution
 from pathlib import Path
 from types import SimpleNamespace
 
-import conda_model_plugin
+import conda_model
 import pytest
 from conda.plugins.types import (
     CondaPostCommand,
@@ -15,8 +15,8 @@ from conda.plugins.types import (
     CondaSubcommand,
     CondaVirtualPackage,
 )
-from conda_model_plugin import gpu_mem, subcommand, vram_gate
-from conda_model_runtime import cli, dispatch
+from conda_model import gpu_mem, subcommand, vram_gate
+from conda_model_core import cli, dispatch
 
 from tests.helpers import ADAPTER_ENGINE, adapter_descriptor, install_descriptor
 
@@ -31,12 +31,12 @@ def _record(name: str, floor: str | None = None):
 def test_plugin_entrypoint_import_is_lazy():
     code = """
 import sys
-import conda_model_plugin
+import conda_model
 
 helpers = {
     name
     for name in sys.modules
-    if name.startswith("conda_model_plugin.")
+    if name.startswith("conda_model.")
 }
 assert not helpers, helpers
 """
@@ -49,16 +49,14 @@ assert not helpers, helpers
 def test_hooks_use_public_typed_payloads(monkeypatch):
     monkeypatch.setattr(gpu_mem, "detect_vram_gib", lambda: "8")
 
+    assert isinstance(next(conda_model.conda_virtual_packages()), CondaVirtualPackage)
+    assert isinstance(next(conda_model.conda_post_solves()), CondaPostSolve)
     assert isinstance(
-        next(conda_model_plugin.conda_virtual_packages()), CondaVirtualPackage
-    )
-    assert isinstance(next(conda_model_plugin.conda_post_solves()), CondaPostSolve)
-    assert isinstance(
-        next(conda_model_plugin.conda_pre_transaction_actions()),
+        next(conda_model.conda_pre_transaction_actions()),
         CondaPreTransactionAction,
     )
-    assert isinstance(next(conda_model_plugin.conda_post_commands()), CondaPostCommand)
-    assert isinstance(next(conda_model_plugin.conda_subcommands()), CondaSubcommand)
+    assert isinstance(next(conda_model.conda_post_commands()), CondaPostCommand)
+    assert isinstance(next(conda_model.conda_subcommands()), CondaSubcommand)
 
 
 def test_optional_hook_import_failures_do_not_abort(monkeypatch):
@@ -71,10 +69,10 @@ def test_optional_hook_import_failures_do_not_abort(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", fail_optional_import)
 
-    assert conda_model_plugin._vram_gate_post_solve("repodata.json", (), ()) is None
-    assert conda_model_plugin._gc_action("install") is None
+    assert conda_model._vram_gate_post_solve("repodata.json", (), ()) is None
+    assert conda_model._gc_action("install") is None
 
-    from conda_model_plugin.prefetch import PrefetchWeightsAction
+    from conda_model.prefetch import PrefetchWeightsAction
 
     action = object.__new__(PrefetchWeightsAction)
     assert action.execute() is None
@@ -235,14 +233,14 @@ def test_runtime_text_dispatch_does_not_import_conda_or_plugin(tmp_path):
     target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
     code = f"""
 import sys
-from conda_model_runtime import dispatch
+from conda_model_core import dispatch
 
 handler = dispatch._run_handler_for(
     {{"task": "text-generation", "engine": "llamacpp-engine"}}, {str(tmp_path)!r}
 )
 assert handler is not None
 assert "conda" not in sys.modules
-assert "conda_model_plugin" not in sys.modules
+assert "conda_model" not in sys.modules
 """
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT / "runtime")
@@ -272,7 +270,7 @@ def test_runtime_help_is_a_successful_console_command(capsys):
 def test_runtime_exposes_only_cm_as_a_console_script():
     scripts = {
         entry.name
-        for entry in distribution("conda-model-runtime").entry_points
+        for entry in distribution("conda-model-core").entry_points
         if entry.group == "console_scripts"
     }
 
@@ -335,7 +333,7 @@ def test_runtime_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
 
 
 def test_plugin_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
-    from conda_model_runtime import ensure
+    from conda_model_core import ensure
 
     _, pointer = _fetch_pointer(tmp_path)
     pointer.update(engine="llamacpp-engine", task="text-generation")
@@ -366,7 +364,7 @@ def test_plugin_fetch_verifies_in_full_but_run_does_not(monkeypatch, tmp_path):
     ids=["llamacpp", "mlx", "vllm", "mtmd"],
 )
 def test_prompt_with_nul_raises_typed_error_before_exec(monkeypatch, handler, args):
-    from conda_model_runtime.exceptions import InvalidPromptError
+    from conda_model_core.exceptions import InvalidPromptError
 
     def no_exec(*a, **k):
         raise AssertionError("must not exec an engine with a NUL in its argv")
@@ -377,7 +375,7 @@ def test_prompt_with_nul_raises_typed_error_before_exec(monkeypatch, handler, ar
 
 
 def test_runtime_run_reports_invalid_prompt(monkeypatch, tmp_path, capsys):
-    from conda_model_runtime.exceptions import InvalidPromptError
+    from conda_model_core.exceptions import InvalidPromptError
 
     ptr_path, pointer = _fetch_pointer(tmp_path)
     monkeypatch.setattr(cli, "_load_pointer", lambda prefix, model: (ptr_path, pointer))
@@ -393,8 +391,8 @@ def test_runtime_run_reports_invalid_prompt(monkeypatch, tmp_path, capsys):
 
 
 def test_plugin_run_reports_invalid_prompt(monkeypatch, tmp_path, capsys):
-    from conda_model_runtime import ensure
-    from conda_model_runtime.exceptions import InvalidPromptError
+    from conda_model_core import ensure
+    from conda_model_core.exceptions import InvalidPromptError
 
     _, pointer = _fetch_pointer(tmp_path)
     pointer.update(engine="llamacpp-engine", task="text-generation")
@@ -438,7 +436,7 @@ def test_runtime_dispatches_supported_verbs(monkeypatch):
         ),
     )
 
-    from conda_model_runtime import gc
+    from conda_model_core import gc
 
     monkeypatch.setattr(gc, "_main", lambda argv: calls.append(("gc", argv)) or 14)
 

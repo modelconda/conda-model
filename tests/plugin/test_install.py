@@ -17,7 +17,7 @@ from conda.base.context import context, reset_context
 from conda.cli.main import main_subshell
 from conda.common.constants import NULL
 from conda.exceptions import ArgumentError, conda_exception_handler
-from conda_model_plugin import install, subcommand
+from conda_model import install, subcommand
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

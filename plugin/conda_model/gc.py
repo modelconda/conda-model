@@ -14,6 +14,6 @@ from . import fetch
 
 def sweep(prefix: str | None = None) -> list[str]:
     """Reap runtime-owned environment files, then unreferenced cache blobs."""
-    from conda_model_runtime.gc import sweep as runtime_sweep
+    from conda_model_core.gc import sweep as runtime_sweep
 
     return runtime_sweep(fetch._root(prefix))

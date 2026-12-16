@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 
 def _metadata_for(prec) -> dict | None:
     """Return the sole payload pointer for a to-link PackageRecord, or None."""
-    from conda_model_runtime.ensure import load_pointer
+    from conda_model_core.ensure import load_pointer
 
     try:
         entry = PackageCacheData.get_entry_to_link(prec)

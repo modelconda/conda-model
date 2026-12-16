@@ -2,7 +2,7 @@ import sys
 from argparse import Namespace
 
 import pytest
-from conda_model_plugin import subcommand
+from conda_model import subcommand
 
 from tests.helpers import ADAPTER_ENGINE, adapter_descriptor, install_descriptor
 
