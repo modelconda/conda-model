@@ -186,7 +186,7 @@ progress bar per token) with no status line.
 `laya-en-421m` is a **decision** model: it reads a state and answers typed questions with calibrated
 probabilities in one forward pass, generating nothing. It runs on llama.cpp's own `llama-server`,
 from the main channel for now. conda-forge's current `llama.cpp` can't load next to Python
-([conda-forge/llama.cpp-feedstock#166](https://github.com/conda-forge/llama.cpp-feedstock/pull/166)). `decide` starts a `llama-server` for one request and stops it again:
+(fixed upstream in [conda-forge/llama.cpp-feedstock#166](https://github.com/conda-forge/llama.cpp-feedstock/pull/166)). `decide` starts a `llama-server` for one request and stops it again:
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
