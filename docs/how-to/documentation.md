@@ -43,7 +43,7 @@ The docs build embeds the reviewed GIF snapshots in `demos/recordings/`, includi
 in the PR's downloadable preview. CI does not fetch
 weights or regenerate recordings. After recording, review the GIFs and copy them
 from `demos/generated/` to `demos/recordings/` to update the snapshots. Do not
-use VHS's public publishing command for this internal project.
+use VHS's public publishing command.
 
 Recordings are generated on osx-arm64 from source commit `1633433`
 with the documentation changes in this checkout, conda-workspaces 0.11.0,
@@ -53,24 +53,3 @@ alongside the summary, which remains visible in the recordings.
 As in conda-workspaces, setup is hidden and the visible tape shows individual
 commands, explanatory comments, and pauses. A hidden output filter replaces the
 checkout path with `<checkout>` to avoid exposing personal filesystem locations.
-
-## Private GitHub Pages
-
-The organization's plan permits private Pages sites, including this
-internal repository. **Repository visibility alone does not protect a Pages
-site.** A repository administrator, maintainer, or someone with permission to
-manage Pages settings must enable Pages with private visibility and GitHub Actions
-as the source. Ask Ken to configure this or grant that permission in the docs PR.
-
-The docs workflow builds on PRs and uploads a `docs-preview` ZIP containing the
-site and the reviewed recordings. Download it from the PR's Documentation run,
-extract it, and serve the extracted directory with `python -m http.server 8000`.
-Open `http://127.0.0.1:8000/` to review the docs and diagrams in a browser. It deploys
-from `main` only when the existing Pages site's API reports `public: false`.
-The workflow does not enable Pages. Until someone configures it, you can review
-the build artifact and deployment is skipped.
-
-Before relying on the hosted site, check it with an authorized reader and with
-an anonymous browser. Only readers permitted by GitHub's private Pages access
-control should see the docs. Private sites use a GitHub-assigned hostname, not
-necessarily `modelconda.org/conda-model/`.
