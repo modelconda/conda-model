@@ -19,8 +19,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import install, subcommand
-from conda_model_runtime import (
+from conda_model import install, subcommand
+from conda_model_core import (
     cli,
     decision,
     dispatch,
@@ -28,14 +28,14 @@ from conda_model_runtime import (
     ensure,
     llama_server,
 )
-from conda_model_runtime.exceptions import (
+from conda_model_core.exceptions import (
     AppError,
     DecisionEngineArgsError,
     DecisionEngineError,
     DecisionRequestError,
     DecisionResponseError,
 )
-from conda_model_runtime.progress import ERASE_LINE
+from conda_model_core.progress import ERASE_LINE
 
 from tests.helpers import Terminal
 

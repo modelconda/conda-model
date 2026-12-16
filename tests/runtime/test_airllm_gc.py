@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from conda_model_airllm import layer_shards
-from conda_model_runtime import gc, paths
+from conda_model_core import gc, paths
 
 from tests.helpers import file_entry
 from tests.helpers import pointer as make_pointer

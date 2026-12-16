@@ -1,8 +1,8 @@
 from argparse import Namespace
 
 import pytest
-from conda_model_plugin import subcommand
-from conda_model_runtime import decision, dispatch
+from conda_model import subcommand
+from conda_model_core import decision, dispatch
 
 from tests.helpers import (
     ADAPTER_ENGINE,

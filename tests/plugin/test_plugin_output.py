@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from conda.exceptions import CondaError
-from conda_model_plugin import _gc_action, announce, fetch, gc, prefetch
-from conda_model_runtime import fetch as runtime_fetch
+from conda_model import _gc_action, announce, fetch, gc, prefetch
+from conda_model_core import fetch as runtime_fetch
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -311,7 +311,7 @@ def test_optional_metadata_failure_is_logged_without_user_output(
     failure_type: type[Exception],
 ) -> None:
     from conda.core.package_cache_data import PackageCacheData
-    from conda_model_runtime import ensure
+    from conda_model_core import ensure
 
     def fail_metadata(*args, **kwargs):
         raise failure_type("metadata failure")
@@ -330,7 +330,7 @@ def test_optional_metadata_failure_is_logged_without_user_output(
         target_prefix="/target", link_precs=[object()]
     )
 
-    with caplog.at_level(logging.DEBUG, logger="conda_model_plugin"):
+    with caplog.at_level(logging.DEBUG, logger="conda_model"):
         assert action.execute() is None
 
     assert capsys.readouterr() == ("", "")

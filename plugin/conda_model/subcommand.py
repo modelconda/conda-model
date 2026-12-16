@@ -15,21 +15,21 @@ from argparse import SUPPRESS
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from conda_model_runtime import dispatch
-from conda_model_runtime.dispatch import (
+from conda_model_core import dispatch
+from conda_model_core.dispatch import (
     _chat_handler_for,
     _find_gguf_pair,
     _run_handler_for,
     _strip_llama_cli_banner,
     serve_model,
 )
-from conda_model_runtime.engine_descriptor import (
+from conda_model_core.engine_descriptor import (
     check_serve_auth,
     has_serve_path,
     serve_entry,
 )
-from conda_model_runtime.exceptions import AppError, EngineDescriptorError
-from conda_model_runtime.inventory import inventory
+from conda_model_core.exceptions import AppError, EngineDescriptorError
+from conda_model_core.inventory import inventory
 
 if TYPE_CHECKING:
     import argparse
@@ -57,7 +57,7 @@ def _resolved_weights(ptr: dict) -> str:
 
     Uses the runtime package's single resolver so `list`/`info` report exactly the path `run` will
     materialize into. Returns "" for a solve/gate-only model (empty ``files``)."""
-    from conda_model_runtime.ensure import resolved_weights_path
+    from conda_model_core.ensure import resolved_weights_path
 
     return resolved_weights_path(ptr, _pointer_dir(ptr))
 
@@ -81,12 +81,12 @@ def _ensure_weights(ptr: dict, *, full_verify: bool = False) -> str | None:
     A ``verifying weights`` status line shows only while a file is really hashed (a first run, or
     ``full_verify`` for ``fetch``); repeat runs skip the hash via verification stamps.
     """
-    from conda_model_runtime.ensure import ensure_weights
-    from conda_model_runtime.exceptions import (
+    from conda_model_core.ensure import ensure_weights
+    from conda_model_core.exceptions import (
         ModelMaterializationError,
         PointerValidationError,
     )
-    from conda_model_runtime.progress import ensure_reporter
+    from conda_model_core.progress import ensure_reporter
 
     model_id = ptr.get("model_id", "?")
     p = ptr.get("_pointer_path")
@@ -135,7 +135,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         add_parser_prefix,
         add_parser_solver,
     )
-    from conda_model_runtime import decision
+    from conda_model_core import decision
 
     sub = parser.add_subparsers(
         dest="cmd", metavar="{search,install,fetch,run,decide,chat,serve,list,info}"
@@ -367,7 +367,7 @@ def _target_prefix(args: argparse.Namespace) -> str:
 
 def _load_pointers(prefix: str) -> dict[str, dict]:
     """Return {model_id: pointer_dict} for every conda-model.json under the env's share dir."""
-    from conda_model_runtime.ensure import load_pointer
+    from conda_model_core.ensure import load_pointer
 
     base = Path(prefix) / "share" / "conda-model"
     out: dict[str, dict] = {}
@@ -382,7 +382,7 @@ def _load_pointers(prefix: str) -> dict[str, dict]:
         mid = Path(path).parent.name
         if mid != ptr["model_id"]:
             continue
-        # Stash the pointer's own path so the weights resolver (conda_model_runtime) can derive the
+        # Stash the pointer's own path so the weights resolver (conda_model_core) can derive the
         # env-relative weight paths from it -- the pointer no longer carries an absolute weights_path.
         ptr["_pointer_path"] = path
         out[mid] = ptr
@@ -627,7 +627,7 @@ def _cmd_run(
             _err(f"conda model: model '{model}' declares no runnable weights")
         return 1
 
-    from conda_model_runtime.exceptions import InvalidPromptError
+    from conda_model_core.exceptions import InvalidPromptError
 
     try:
         if task == dispatch.TEXT_TO_IMAGE:
@@ -653,8 +653,8 @@ def _cmd_decide(
 
     Same order as `run`: resolve the handler, validate the request (no download for a typo), then
     materialize the weights and hand off."""
-    from conda_model_runtime import decision, llama_server
-    from conda_model_runtime.exceptions import (
+    from conda_model_core import decision, llama_server
+    from conda_model_core.exceptions import (
         DecisionEngineArgsError,
         DecisionEngineError,
         DecisionRequestError,
@@ -865,7 +865,7 @@ def _cmd_serve(
             _err(f"conda model: model '{model}' declares no runnable weights")
         return 1
 
-    from conda_model_runtime.exceptions import DecisionEngineError
+    from conda_model_core.exceptions import DecisionEngineError
 
     try:
         return dispatch.serve_model(prefix, ptr, host, port, api_key, extra)

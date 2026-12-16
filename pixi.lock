@@ -10690,12 +10690,12 @@ packages:
 - pypi: ./apps/doc-summarizer
   name: doc-summarizer
   requires_dist:
-  - conda-model-runtime>=0.1.0
+  - conda-model-core>=0.1.0
   requires_python: '>=3.10'
 - pypi: ./apps/report-writer
   name: report-writer
   requires_dist:
-  - conda-model-runtime>=0.1.0
+  - conda-model-core>=0.1.0
   requires_python: '>=3.10'
 - pypi: ./engines/airllm
   name: conda-model-airllm
@@ -10707,13 +10707,13 @@ packages:
   name: conda-model-laya
   requires_python: '>=3.10'
 - pypi: ./plugin
-  name: conda-model-plugin
+  name: conda-model
   requires_dist:
-  - conda-model-runtime
+  - conda-model-core
   - nvidia-ml-py
   requires_python: '>=3.10'
 - pypi: ./runtime
-  name: conda-model-runtime
+  name: conda-model-core
   requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/01/f9/575c8d760eae1fc99651b7cc5efd96ad5379ca4d6b53750b0fb4fe983f34/imagesize-2.0.1-py3-none-any.whl
   name: imagesize

@@ -2,8 +2,8 @@ import argparse
 import os
 
 import pytest
-from conda_model_plugin import subcommand
-from conda_model_runtime import dispatch
+from conda_model import subcommand
+from conda_model_core import dispatch
 
 
 @pytest.mark.parametrize("verbose", [True, False])

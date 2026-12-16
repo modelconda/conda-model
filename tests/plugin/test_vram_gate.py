@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from conda_model_plugin import vram_gate
+from conda_model import vram_gate
 
 
 @pytest.mark.parametrize(

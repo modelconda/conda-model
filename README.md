@@ -26,7 +26,7 @@ end-to-end package set: the plugin, the conda-free runtime, a llama.cpp engine c
 The accepted pointer shape is in the [pointer contract](docs/how-it-works.md#2-the-pointer-file).
 
 It is **intentionally backward compatible** — the packages resolve, install, and run on stock conda
-with nothing extra. A `conda-model-plugin` *enhances* the experience without being required: it adds
+with nothing extra. A `conda-model` *enhances* the experience without being required: it adds
 a `__gpu_mem` virtual package (a VRAM-aware hardware gate) and syntactic sugar for interacting with
 models (`conda model run`, `search`, `serve`, …).
 
@@ -77,7 +77,7 @@ import or depend on conda.
 #### 1. Install the plugin into base
 
 ```bash
-conda install -n base --override-channels -c ./channel -c defaults conda-model-plugin
+conda install -n base --override-channels -c ./channel -c defaults conda-model
 ```
 
 #### 2. Create a working env to install models into
@@ -93,7 +93,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1125  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1126  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -106,7 +106,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1125
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1126
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.6.0-...
 ```
@@ -134,9 +134,9 @@ still installs:
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install --dry-run -c ./channel -c defaults "llama-3.3-70b[build=gguf_*]"
 CondaModelMemoryError: refusing to install ... llama-3.3-70b needs __gpu_mem >=48 GiB
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install -c ./channel -c defaults "llama-3.3-70b[build=safetensors_*]"
-  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_118
-  airllm-engine        channel::airllm-engine-0.1.0-h11
-  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_11
+  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_119
+  airllm-engine        channel::airllm-engine-0.1.0-h12
+  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_12
   airllm               channel::airllm-4.0.0-py_1
   pytorch              pkgs/main::pytorch-...
 ```
@@ -192,9 +192,9 @@ the interim `laya-engine` (Laya's reference runtime) on CPU, MPS or CUDA, on eve
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1112
-  laya-engine       channel::laya-engine-0.1.0-h11
-  conda-model-laya  channel::conda-model-laya-0.1.0-py_9
+  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1113
+  laya-engine       channel::laya-engine-0.1.0-h12
+  conda-model-laya  channel::conda-model-laya-0.1.0-py_10
   laya              channel::laya-0.3.23-py_2
   pytorch           pkgs/main::pytorch-...
 $ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
@@ -221,8 +221,8 @@ llama.cpp 0.6.0's own `llama-server`. They matched the interim build on a fixed 
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "laya-en-421m[build=gguf_*]"
-  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_112
-  llamacpp-engine   channel::llamacpp-engine-0.3.0-h18
+  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_113
+  llamacpp-engine   channel::llamacpp-engine-0.3.0-h19
   llama.cpp         pkgs/main::llama.cpp-0.6.0-...
 $ conda model decide laya-en-421m "Customer: I was charged twice for my order and nobody answers the phone." \
     --choice department=billing,technical,shipping --score "urgency=can wait,this week,today,right now"
@@ -269,9 +269,9 @@ Metal reports about three quarters of unified memory):
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults z-image-turbo 'diffusers-engine[build=h_cuda_*]'
-  z-image-turbo           channel::z-image-turbo-1.0.0-diffusers_f32_328a91d_1106
-  diffusers-engine        channel::diffusers-engine-0.1.0-h_cuda_6
-  conda-model-diffusers   channel::conda-model-diffusers-0.1.0-py_6
+  z-image-turbo           channel::z-image-turbo-1.0.0-diffusers_f32_328a91d_1107
+  diffusers-engine        channel::diffusers-engine-0.1.0-h_cuda_7
+  conda-model-diffusers   channel::conda-model-diffusers-0.1.0-py_7
   diffusers               pkgs/main::diffusers-0.39.0-...
   pytorch                 pkgs/main::pytorch-...-gpu_cuda...
 $ conda model run z-image-turbo "a red fox in fresh snow, golden hour" -o fox.png -- --seed 7
@@ -360,7 +360,7 @@ files. `fetch`, `run`, `chat`, and `serve` verify every file's size and SHA-256 
 
 Because the approach is backward compatible, everything installs and runs on stock conda. You lose
 the `conda model` sugar and the `__gpu_mem` gate. Discovery uses stock `conda search`, and the
-manager-neutral `cm` command from `conda-model-runtime` drives the models:
+manager-neutral `cm` command from `conda-model-core` drives the models:
 
 ```bash
 conda create -n ml -y --override-channels -c defaults python=3.13
@@ -569,7 +569,7 @@ to know precisely:
 - **Seek adoption in pixi and mamba** so the model-as-dependency pattern is first-class across the
   ecosystem, not conda-only.
 - **Retire the runtime helper.** Once the standard has propagated, future engine packages can drop
-  their dependency on `conda-model-runtime` and rely on the built-in mechanism.
+  their dependency on `conda-model-core` and rely on the built-in mechanism.
 
 ## Documentation
 

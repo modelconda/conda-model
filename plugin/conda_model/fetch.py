@@ -1,7 +1,7 @@
-"""Shared cache paths + streaming download -- a THIN SHIM over ``conda_model_runtime``.
+"""Shared cache paths + streaming download -- a THIN SHIM over ``conda_model_core``.
 
 This used to carry its own copy of the atomic-download core (duplicated with the model post-link).
-Both duplications are gone: the ONE implementation now lives in the conda-free ``conda_model_runtime``
+Both duplications are gone: the ONE implementation now lives in the conda-free ``conda_model_core``
 package (which every engine depends on, so it is always importable alongside this plugin). This module
 re-exports that implementation, supplying the plugin's ONE legitimate conda coupling -- conda's
 target prefix -- so plugin callers keep their zero-argument ergonomics
@@ -17,8 +17,8 @@ from the runtime package) is the check-first fallback/primary that materializes 
 from __future__ import annotations
 
 from conda.base.context import context
-from conda_model_runtime import fetch as _rt_fetch
-from conda_model_runtime import paths as _rt_paths
+from conda_model_core import fetch as _rt_fetch
+from conda_model_core import paths as _rt_paths
 
 # Re-export the formatting helpers verbatim (used by __init__/announce for the "downloading …" line).
 _fmt_size = _rt_fetch._fmt_size

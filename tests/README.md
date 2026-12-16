@@ -45,4 +45,4 @@ Use `pytest.mark.posix(reason="...")` for tests requiring POSIX shell scripts, `
 
 ## Engine-test boundary
 
-`tests/engines/` tests only the adapter packages. Some adapter tests read `MSG_PREFIX_ENV` and `VERBOSE_ENV` from `conda_model_runtime.dispatch`, as the adapters themselves do, and the Laya tests build requests with `conda_model_runtime.decision`. Those imports remain until the runtime exposes a public adapter API. Don't add runtime dispatch, front-end or recipe checks here.
+`tests/engines/` tests only the adapter packages. Some adapter tests read `MSG_PREFIX_ENV` and `VERBOSE_ENV` from `conda_model_core.dispatch`, as the adapters themselves do, and the Laya tests build requests with `conda_model_core.decision`. Those imports remain until the runtime exposes a public adapter API. Don't add runtime dispatch, front-end or recipe checks here.

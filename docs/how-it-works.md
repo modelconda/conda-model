@@ -327,7 +327,7 @@ blobs. The user who configured that location manages its retention.
 Hashing every file on every launch costs seconds for a 2 GB model and minutes for a 140 GB one. So
 after a file verifies in full, the runtime records a stamp at
 `<cache>/verified/<sha256>-<st_dev>-<st_ino>.json` holding the file's size, `mtime_ns`, and
-`ctime_ns`. A later `run`, `chat`, or `serve` (and `python -m conda_model_runtime.ensure`) skips the
+`ctime_ns`. A later `run`, `chat`, or `serve` (and `python -m conda_model_core.ensure`) skips the
 hash when the file is the same inode with the same size and times. The stamp is keyed on the inode:
 an environment hardlink shares its cache blob's stamp, and a copied file gets its own. Publishing a
 fetched file records its stamp, so the first run after a download does not hash it again. The file
@@ -452,7 +452,7 @@ arguments.
 The hand-off keeps the contract in the runtime and the engine code out of it. Both engines share
 the first and last steps:
 
-1. `conda_model_runtime.decision` builds and validates the request (per type: 1–255 choice options,
+1. `conda_model_core.decision` builds and validates the request (per type: 1–255 choice options,
    at least two score levels, optional `true`/`false` noul criteria) and checks it against the
    engine's caps (`decision.limits_for`: llama.cpp takes at most 10 score levels) **before** the
    weights are materialized, so a typo costs no download.
@@ -468,7 +468,7 @@ the same exit codes: `DecisionRequestError` (exit 2), and `DecisionEngineError` 
 
 llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) answers the 
 `POST /v1/systemone` contract itself, so `dispatch._run_llamacpp_decision` (with
-`conda_model_runtime/llama_server.py`) runs one for the length of a single decision:
+`conda_model_core/llama_server.py`) runs one for the length of a single decision:
 
 1. Before `serve` starts llama-server, and before `decide` starts its temporary server, a guard reads
    the GGUF header and cross-checks the pointer. A file without `<arch>.decision.type` is not a
@@ -529,8 +529,8 @@ answers any other `model` or `task` with HTTP 422.
 
 ## Where the code lives, and the plugin/runtime split
 
-The dispatch logic lives in a conda-free package, `conda-model-runtime`
-(`runtime/conda_model_runtime/`), so it can't drift between conda and pixi:
+The dispatch logic lives in a conda-free package, `conda-model-core`
+(`runtime/conda_model_core/`), so it can't drift between conda and pixi:
 
 - `dispatch.py` — descriptor-selected built-in and Python-adapter `run`/`chat`/`decide` hand-off,
   and descriptor-driven `serve`.
@@ -561,7 +561,7 @@ defaults, and `driver.py` loads the stock pipeline hard-offline and writes the P
 invokes `python -I -m conda_model_diffusers`. No adapter exposes a public engine command.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
-The plugin (`plugin/conda_model_plugin/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
+The plugin (`plugin/conda_model/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
 entry-point keeps conda-model implementation imports inside hook functions and actions. Each hook
 loads its public payload from `conda.plugins.types` and imports only the implementation it needs:
 
@@ -582,6 +582,6 @@ Dispatch always uses the pointer's explicit `engine`. It never chooses a replace
 and `decide` select supported task modes from the descriptor; `serve` requires an entry exactly
 matching the pointer's task and, for decisions, the additional safety metadata described above.
 
-Every engine package depends on `conda-model-runtime`, so the dispatch code is always importable
+Every engine package depends on `conda-model-core`, so the dispatch code is always importable
 whether or not the plugin is installed. That's what lets the exact same packages run under
 [pixi with no plugin](pixi.md).
