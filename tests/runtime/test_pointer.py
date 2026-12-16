@@ -1,6 +1,5 @@
 import json
 import os
-import runpy
 from copy import deepcopy
 from errno import EXDEV
 from hashlib import sha256
@@ -487,42 +486,3 @@ def test_plugin_loaders_reject_the_same_invalid_pointer(tmp_path, monkeypatch):
         announce.PackageCacheData, "get_entry_to_link", lambda _prec: entry
     )
     assert announce._metadata_for(object()) is None
-
-
-def test_demo_package_builder_uses_runtime_validation():
-    build_channel = runpy.run_path(
-        Path(__file__).parents[2] / "scripts" / "build_channel.py"
-    )
-
-    with pytest.raises(ensure.PointerValidationError, match="model_id"):
-        build_channel["_pointer"](
-            "../escape",
-            fmt="gguf",
-            quant="q4_k_m",
-            engine="llamacpp-engine",
-            task="text-generation",
-            license_="Apache-2.0",
-            rev=REVISION,
-            files=[_file("model.gguf")],
-            multi_file=False,
-        )
-
-    assert "rm -rf" not in build_channel["PRE_UNLINK"]
-    assert "rmdir /S" not in build_channel["PRE_UNLINK_BAT"]
-    assert "conda_model_core.gc" in build_channel["PRE_UNLINK"]
-    assert "conda_model_core.gc" in build_channel["PRE_UNLINK_BAT"]
-
-
-def test_demo_package_builder_places_native_pre_unlink_hooks():
-    build_channel = runpy.run_path(
-        Path(__file__).parents[2] / "scripts" / "build_channel.py"
-    )
-    model_files = build_channel["_model_extra_files"]
-
-    linux = model_files("example-model-pkg", "example-model", b"{}", "linux-64")
-    windows = model_files("example-model-pkg", "example-model", b"{}", "win-64")
-
-    assert "bin/.example-model-pkg-pre-unlink.sh" in linux
-    assert not any(path.endswith(".bat") for path in linux)
-    assert "Scripts/.example-model-pkg-pre-unlink.bat" in windows
-    assert not any(path.endswith(".sh") for path in windows)

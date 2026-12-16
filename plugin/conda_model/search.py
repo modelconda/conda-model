@@ -6,8 +6,7 @@ that loop (search -> conda install -> run|chat|serve).
 
 Channel-agnostic BY DESIGN. It reads only ``repodata.json`` -- the one metadata file EVERY conda
 channel serves (anaconda.org, conda-forge, a plain ``file://`` dir, an Artifactory/Nexus mirror),
-because every channel is indexed to produce it. It does NOT depend on any bespoke catalog file that
-would only exist for channels built by our own ``build_channel.py``. A "runnable model package" is
+because every channel is indexed to produce it. It needs no catalog file of its own. A "runnable model package" is
 defined generically: one whose ``depends`` names a ``*-engine`` package (llamacpp-engine, mlx-engine,
 vllm-engine, whispercpp-engine, onnx-engine, airllm-engine, diffusers-engine). That is the same fact the
 solver keys on, so search and install agree on what is runnable.
@@ -30,7 +29,7 @@ import json
 import sys
 import urllib.request
 
-# The subdirs our packages target (mirrors build_channel.SUBDIRS). Used only to render the PLATFORMS
+# The subdirs our packages target. Used only to render the PLATFORMS
 # column compactly ("all" / "all except win"): a package present in every one reads as "all".
 _ALL_SUBDIRS = ["linux-64", "linux-aarch64", "osx-arm64", "osx-64", "win-64"]
 _ENGINE_SUFFIX = "-engine"

@@ -31,9 +31,9 @@ a `__gpu_mem` virtual package (a VRAM-aware hardware gate) and syntactic sugar f
 models (`conda model run`, `search`, `serve`, …).
 
 **Where the weights live is a separate decision.** The package pins a *reference* — a repo, an
-immutable revision, and a sha256 — and any HTTPS host can serve the bytes. The same mechanism supports
-two supply-chain stories: a public **model-forge** channel whose references point at Hugging Face, or
-an Anaconda-hosted **`anaconda-models`** channel where Anaconda hosts the weights end to end.
+immutable revision, and a sha256 — and any HTTPS host can serve the bytes. The community channel,
+`modelconda`, points its references at Hugging Face. Another channel can publish the same packages
+with weights it hosts itself.
 
 ## Quickstart
 
@@ -63,8 +63,8 @@ pixi run --locked --environment package build-forge-channel
 ```
 
 > The commands below use `-c ./channel -c defaults`; the conda-forge channel is used identically
-> with `-c ./channel-forge -c conda-forge`. A shipped product would say `-c model-forge` (or
-> `-c conda-model-forge`). Model packages contain metadata pointers. This walkthrough selects Qwen
+> with `-c ./channel-forge -c conda-forge`. Once published, the community channel is
+> `-c modelconda`. Model packages contain metadata pointers. This walkthrough selects Qwen
 > 0.5B in GGUF Q4_K_M, whose 491 MB weight file is fetched and verified on first use.
 
 ### Conda — with the plugin
@@ -531,10 +531,7 @@ to know precisely:
 
 ## Next steps
 
-- **Publish a `model-forge` channel** whose references point at externally hosted (Hugging Face)
-  weights — the public, community-facing form of this POC.
-- **Publish an `anaconda-models` channel** where Anaconda hosts the weights, for an end-to-end secure
-  supply chain (curated, checksum-pinned, reproducible).
+- **Publish the `modelconda` channel**, with references that point at Hugging Face.
 - **Write a CEP** proposing a standard weight-fetching mechanism and standard model metadata for conda
   packages, so fetching isn't tied to `conda-model-core`.
 - **Seek adoption in pixi and mamba** so the model-as-dependency pattern is first-class across the
