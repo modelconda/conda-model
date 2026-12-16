@@ -93,7 +93,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1126  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1127  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -106,7 +106,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1126
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1127
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.6.0-...
 ```
@@ -134,9 +134,9 @@ still installs:
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install --dry-run -c ./channel -c defaults "llama-3.3-70b[build=gguf_*]"
 CondaModelMemoryError: refusing to install ... llama-3.3-70b needs __gpu_mem >=48 GiB
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install -c ./channel -c defaults "llama-3.3-70b[build=safetensors_*]"
-  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_119
-  airllm-engine        channel::airllm-engine-0.1.0-h12
-  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_12
+  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_120
+  airllm-engine        channel::airllm-engine-0.1.0-h13
+  conda-model-airllm   channel::conda-model-airllm-0.1.0-py_13
   airllm               channel::airllm-4.0.0-py_1
   pytorch              pkgs/main::pytorch-...
 ```
@@ -192,9 +192,9 @@ the interim `laya-engine` (Laya's reference runtime) on CPU, MPS or CUDA, on eve
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1113
-  laya-engine       channel::laya-engine-0.1.0-h12
-  conda-model-laya  channel::conda-model-laya-0.1.0-py_10
+  laya-en-421m      channel::laya-en-421m-1.0.0-laya_f16_891102d_1114
+  laya-engine       channel::laya-engine-0.1.0-h13
+  conda-model-laya  channel::conda-model-laya-0.1.0-py_11
   laya              channel::laya-0.3.23-py_2
   pytorch           pkgs/main::pytorch-...
 $ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
@@ -221,8 +221,8 @@ llama.cpp 0.6.0's own `llama-server`. They matched the interim build on a fixed 
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "laya-en-421m[build=gguf_*]"
-  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_113
-  llamacpp-engine   channel::llamacpp-engine-0.3.0-h19
+  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_114
+  llamacpp-engine   channel::llamacpp-engine-0.3.0-h20
   llama.cpp         pkgs/main::llama.cpp-0.6.0-...
 $ conda model decide laya-en-421m "Customer: I was charged twice for my order and nobody answers the phone." \
     --choice department=billing,technical,shipping --score "urgency=can wait,this week,today,right now"
@@ -269,9 +269,9 @@ Metal reports about three quarters of unified memory):
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults z-image-turbo 'diffusers-engine[build=h_cuda_*]'
-  z-image-turbo           channel::z-image-turbo-1.0.0-diffusers_f32_328a91d_1107
-  diffusers-engine        channel::diffusers-engine-0.1.0-h_cuda_7
-  conda-model-diffusers   channel::conda-model-diffusers-0.1.0-py_7
+  z-image-turbo           channel::z-image-turbo-1.0.0-diffusers_f32_328a91d_1108
+  diffusers-engine        channel::diffusers-engine-0.1.0-h_cuda_8
+  conda-model-diffusers   channel::conda-model-diffusers-0.1.0-py_8
   diffusers               pkgs/main::diffusers-0.39.0-...
   pytorch                 pkgs/main::pytorch-...-gpu_cuda...
 $ conda model run z-image-turbo "a red fox in fresh snow, golden hour" -o fox.png -- --seed 7
