@@ -23,3 +23,6 @@ htmlcov/
 docs/_build/
 docs/node_modules/
 docs/_static/mermaid/
+
+# setuptools build output
+build/
