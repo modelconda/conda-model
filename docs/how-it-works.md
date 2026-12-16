@@ -547,6 +547,13 @@ The dispatch logic lives in a conda-free package, `conda-model-core`
 - `exceptions.py` — public pointer, materialization, disk-space, descriptor, and decision errors.
 - `gc.py` — ownership-checked cache cleanup, including derived layer shards.
 
+Adapters and applications depend on `conda-model-core >=0.2,<0.3` and import these names, which stay
+stable within the 0.2 series: `ensure.load_pointer`, `ensure.validate_layout`, `ensure_weights`, the
+classes in `exceptions`, `progress.StatusLine` and `fmt_elapsed`, `dispatch.verbose_enabled`,
+`dispatch.MSG_PREFIX_ENV` and `dispatch._run_llamacpp`, `decision.validate_request`, the AirLLM
+layer-shard names in `paths`, and the `cli` entry point. Everything else may change in a patch
+release. A documented API will replace this list.
+
 The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate
 package that only AirLLM environments install: `layer_shards.py` produces the derived split and
 `driver.py` loads and generates with AirLLM. `conda-model-core` reads the installed pointer and invokes its

@@ -10690,12 +10690,12 @@ packages:
 - pypi: ./apps/doc-summarizer
   name: doc-summarizer
   requires_dist:
-  - conda-model-core>=0.1.0
+  - conda-model-core>=0.2,<0.3
   requires_python: '>=3.10'
 - pypi: ./apps/report-writer
   name: report-writer
   requires_dist:
-  - conda-model-core>=0.1.0
+  - conda-model-core>=0.2,<0.3
   requires_python: '>=3.10'
 - pypi: ./engines/airllm
   name: conda-model-airllm
