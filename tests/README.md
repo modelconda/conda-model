@@ -33,7 +33,7 @@ Place tests by **module under test**, not by the model or engine used in a fixtu
 | Consumer applications and demos | `tests/apps/` |
 | Project documentation and Pages checks | `tests/project/` |
 
-`tests/runtime/historical-d7fa621.zip` snapshots the runtime and plugin from WIP revision `d7fa621` for version-skew tests without requiring Git history. Runtime path and download-size tests live in `tests/runtime/`; plugin GPU detection and VRAM gate tests live in `tests/plugin/`. `tests/recipes/fixtures/` holds the tiny random Z-image pointer copied into an environment by the e2e `diffusers-cpu` job for both ecosystems.
+Runtime path and download-size tests live in `tests/runtime/`; plugin GPU detection and VRAM gate tests live in `tests/plugin/`. `tests/recipes/fixtures/` holds the tiny random Z-image pointer copied into an environment by the e2e `diffusers-cpu` job for both ecosystems.
 
 ## Shared test infrastructure
 
