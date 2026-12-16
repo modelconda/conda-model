@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import sys
-import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1482,20 +1481,6 @@ def test_legacy_frontends_report_missing_dispatch_metadata(
     assert "Traceback" not in error
 
 
-def test_historical_validator_accepts_current_extensions(historical_tree):
-    source = (
-        historical_tree / "runtime" / "conda_model_runtime" / "engine_descriptor.py"
-    ).read_text(encoding="utf-8")
-    namespace = {
-        "__name__": "conda_model_core._historical_descriptor",
-        "__package__": "conda_model_core",
-    }
-    exec(compile(source, "historical_engine_descriptor.py", "exec"), namespace)
-    for path in RECIPE_DESCRIPTORS:
-        descriptor = json.loads(path.read_text(encoding="utf-8"))
-        assert namespace["validate_descriptor"](descriptor) == descriptor
-
-
 MATRIX = [
     ("llamacpp-engine", "text-generation", "llama-cli", "llama-cli", True),
     ("mlx-engine", "text-generation", "mlx-generate", "mlx-chat", True),
@@ -1651,111 +1636,6 @@ def test_new_vocabulary_requires_frontend_runtime_upgrade(
     error = capsys.readouterr().err
     assert "Upgrade conda-model-core in the frontend" in error
     assert "Traceback" not in error
-
-
-@pytest.fixture(scope="module")
-def historical_tree(tmp_path_factory):
-    root = tmp_path_factory.mktemp("historical-runtime")
-    with zipfile.ZipFile(
-        ROOT / "tests" / "runtime" / "historical-d7fa621.zip"
-    ) as archive:
-        archive.extractall(root)
-    return root
-
-
-@pytest.mark.parametrize("frontend", ["cm", "plugin"])
-@pytest.mark.parametrize("engine,task,run_mode,chat_mode,serves", MATRIX)
-@pytest.mark.parametrize("generation", ["current", "legacy"])
-@pytest.mark.parametrize("verb", ["run", "chat", "serve", "decide"])
-def test_historical_frontends_with_current_descriptors(
-    tmp_path,
-    historical_tree,
-    frontend,
-    engine,
-    task,
-    run_mode,
-    chat_mode,
-    serves,
-    generation,
-    verb,
-):
-    descriptor = _recipe(engine)
-    if generation == "legacy":
-        for field in ("run", "chat", "module"):
-            descriptor.pop(field, None)
-    _install(tmp_path, descriptor)
-    pointer = _pointer(engine, task=task)
-    path = tmp_path / "share" / "conda-model" / pointer["model_id"] / "conda-model.json"
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(pointer), encoding="utf-8")
-    entry = descriptor["serve"].get(task)
-    if entry:
-        _binary(
-            tmp_path, "python" if entry["binary"] == "${PYTHON}" else entry["binary"]
-        )
-    code = """
-import sys, subprocess
-from argparse import Namespace
-from conda_model_runtime import cli, dispatch, llama_server
-from conda_model_plugin import subcommand
-prefix, frontend, verb, task = sys.argv[1:]
-model = "tiny-model"
-calls = []
-def handler(*args, **kwargs):
-    calls.append("run")
-    return 0
-for key in dispatch._ENGINE_RUNNERS:
-    dispatch._ENGINE_RUNNERS[key] = handler
-for key in dispatch._TASK_RUNNERS:
-    dispatch._TASK_RUNNERS[key] = handler
-for key in dispatch._ENGINE_CHAT:
-    dispatch._ENGINE_CHAT[key] = handler
-cli._ensure_present = lambda *a, **k: "/weights"
-subcommand._ensure_weights = lambda *a, **k: "/weights"
-llama_server.check_decision_engine_args = lambda *a, **k: None
-dispatch.subprocess.run = lambda *a, **k: calls.append("serve") or subprocess.CompletedProcess(a[0], 0)
-front = cli if frontend == "cm" else subcommand
-args = Namespace(choice=["q=a,b"], score=[], noul=[], ask=[], questions_file=None, decision_json=False)
-if verb == "serve":
-    status = front._cmd_serve(prefix, model, "localhost", "8000", None, [])
-elif verb == "chat":
-    status = front._cmd_chat(prefix, model, [])
-elif verb == "decide" or (verb == "run" and task == "decision" and frontend == "cm"):
-    status = front._cmd_decide(prefix, model, ["state", "--choice", "q=a,b"], []) if frontend == "cm" else front._cmd_decide(prefix, model, args, "state", [])
-elif frontend == "cm":
-    status = front._cmd_run(prefix, model, "hello", [])
-else:
-    status = front._cmd_run(prefix, model, text="hello", image="image", audio="audio", args=args)
-print("RESULT", status, len(calls))
-"""
-    env = dict(
-        os.environ,
-        PYTHONPATH=os.pathsep.join(
-            [str(historical_tree / "runtime"), str(historical_tree / "plugin")]
-        ),
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", code, str(tmp_path), frontend, verb, task],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert "Traceback" not in result.stderr
-    if verb == "serve":
-        expected = serves
-    elif verb == "chat":
-        expected = task == "text-generation" and chat_mode is not None
-    elif verb == "decide" and task != "decision":
-        expected = False
-    else:
-        expected = run_mode is not None
-        if frontend == "cm" and task in {"speech-to-text", "image-text-to-text"}:
-            expected = False
-    status, calls = map(int, result.stdout.strip().split()[-2:])
-    assert (status == 0) is expected
-    assert bool(calls) is expected
 
 
 def test_renamed_decision_engine_runs_server_guard(tmp_path, recorder, monkeypatch):

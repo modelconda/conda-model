@@ -243,10 +243,12 @@ portable behavior, and the {download}`draft pointer CEP <../spec/ceps/cep-XXXX-m
 
 The conda plugin uses `conda-model-core` from its **host** environment, while the descriptor, engine and
 adapter are in the target prefix. `cm` uses its own installed copy. The table describes the
-checked-in engines, not arbitrary future engines. "Old" means WIP revision `d7fa621`: its v1
-validator ignores `run`, `chat`, and `module`, and its run/chat dispatch is keyed by engine name.
-"New" means the descriptor-driven core and descriptors with these extensions. Tests exercise
-both frontends with both revisions and descriptors; they stub inference, not actual model execution.
+checked-in engines, not arbitrary future engines. "Old" means the unreleased core from before
+descriptor-driven dispatch: its v1 validator ignores `run`, `chat`, and `module`, and its run/chat
+dispatch is keyed by engine name. "New" means the descriptor-driven core and descriptors with these
+extensions. Tests exercise both frontends of the new core with old and new descriptors, stubbing
+inference. The old-core column is no longer tested, and a skew test against the first public
+release will replace it.
 
 | Task and verb | New core + old descriptor | New core + new descriptor | Old core + either descriptor |
 |---|---|---|---|
