@@ -7,7 +7,7 @@ pixi run --locked --environment docs docs
 ```
 
 Open `docs/_build/dirhtml/index.html`. Sphinx treats warnings as errors. The docs
-environment does not install the editable runtime or plugin. Shibuya, MyST,
+environment does not install the editable `conda-model-core` or plugin. Shibuya, MyST,
 sphinx-design, copybutton, and the Mermaid extension are documentation-only PyPI
 dependencies. A locked npm dependency supplies Mermaid's local browser assets.
 The site does not load diagrams from a CDN or send diagram content to a renderer.

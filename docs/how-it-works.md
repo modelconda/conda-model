@@ -41,7 +41,7 @@ installed or required by an application. `conda model install --format` and `--e
 that mutex. A direct build selection such as `qwen2.5-7b[build=gptq_*]` selects that model's
 representation without adding the mutex.
 
-The pointer's `task` selects the runtime operation after installation. GGUF text and vision models
+The pointer's `task` selects the operation after installation. GGUF text and vision models
 use llama.cpp, while the Whisper `ggml` model uses whisper.cpp. On the main channel, whisper.cpp
 1.9.5 build 0 links the same shared `libllama` as llama.cpp 0.6.0, so Whisper and llama.cpp models
 can share an environment. A Whisper-only solve selects the newer build 1, which links `libllama`
@@ -132,7 +132,7 @@ GC reclaims cache blobs no environment references anymore.
 
 ### Version 2 contract
 
-Runtime and plugin readers accept `schema_version: 2` only. They require `model_id`, `format`,
+Core and plugin readers accept `schema_version: 2` only. They require `model_id`, `format`,
 `quant`, `engine`, `task`, `license`, `source_revision`, `weights_subpath`, and `files`. Unknown keys
 are retained so compatible metadata can be added without changing the schema. `model_id` must be one
 safe path component. The id `engines` and every case variant are reserved for the engine-descriptor
@@ -147,8 +147,8 @@ Optional fields add engine and provenance metadata without changing materializat
 
 - **`layout`** maps a declared `filename` to a relative POSIX subpath of one or two components
   (`{"config.json": "encoder/config.json"}`). Weights are still materialized flat; an adapter whose
-  engine loads a nested tree builds that tree from the map (see the decision task below). The
-  runtime validates every value with the same path-component rules as `filename`, and refuses two
+  engine loads a nested tree builds that tree from the map (see the decision task below).
+  `conda-model-core` validates every value with the same path-component rules as `filename`, and refuses two
   files on one path or a file path reused as a directory.
 - **`interface`** names the request/response contract a model's `serve` speaks, e.g.
   `"systemone/v1"`. It is informational and does not select a serve entry.
@@ -169,11 +169,11 @@ solve-only pointers use an empty value. Solve-only pointers also use `files: []`
 unsupported schema or invalid path before starting network activity or writing model data.
 
 Changing the meaning of an existing field requires a new schema version. Package generation must use
-the runtime validator, and readers must support a new version before packages begin emitting it.
+the `conda-model-core` validator, and readers must support a new version before packages begin emitting it.
 This validator is the first supported definition of version 2. Earlier hand-built PoC artifacts were
 never a published contract and must be rebuilt against it. The canonical machine-readable contract
 is the repo-root [pointer JSON Schema](../schemas/conda-model.v2.schema.json), with cross-field and
-filesystem checks retained in the runtime validator.
+filesystem checks retained in the `conda-model-core` validator.
 
 ### Engine descriptor contract
 
@@ -196,13 +196,13 @@ also recognizes these optional top-level extensions:
 
 - `module` names a dotted Python adapter module. It is required when a `run` entry uses `python`.
 - `run` maps a task to an execution mode for `run` or `decide`; `chat` maps a task to a chat mode.
-  Supported tasks and modes are constrained by the installed runtime's vocabulary. `python` is the
-  adapter extension path; the other modes are built-in runtime handlers, not arbitrary commands.
+  Supported tasks and modes are constrained by the vocabulary of the installed `conda-model-core`. `python` is the
+  adapter extension path; the other modes are handlers built into `conda-model-core`, not arbitrary commands.
 
-For a Python run mode, the runtime invokes the named module with the target prefix's Python in
+For a Python run mode, `conda-model-core` invokes the named module with the target prefix's Python in
 isolated mode; its verb and arguments depend on the task. New engines can implement supported tasks
 with adapters without adding an engine-name dispatch table. Adding a native mode instead requires a
-runtime and descriptor-vocabulary change. The current native modes remain built-in pending a separate
+core and descriptor-vocabulary change. The current native modes remain built-in pending a separate
 boundary decision.
 
 An empty `"serve": {}` means "known engine, no serve path", not a missing descriptor. A missing,
@@ -211,7 +211,7 @@ engine; there is no hardcoded serve fallback. Conda-model requires `run.decision
 `systemone-server` before serving a decision task. For `python`, the decision serve entry must use
 `${PYTHON}` and begin its arguments with `-I`, `-m`, the declared `module`, `serve`, `${PREFIX}`,
 `${WEIGHTS}`. The `systemone-server` entry must use `llama-server` with `-m`, `${WEIGHTS}` first;
-the runtime also runs the GGUF and pointer-argument guard and rejects another model selection. Both
+`conda-model-core` also runs the GGUF and pointer-argument guard and rejects another model selection. Both
 commands must include `--host`, `${HOST}` and `--port`, `${PORT}` exactly once. Missing decision run
 metadata fails with an instruction to upgrade the engine; an incompatible serve command fails with a
 reinstall or upgrade instruction. These checks are conda-model behavior, not requirements of the
@@ -225,7 +225,7 @@ resolved binary → descriptor argv template → authentication → pointer engi
 
 An authentication flag and key occupy the authentication position in argv. Environment-based
 authentication instead sets the named variable in the child environment. If the entry has no `auth`
-and the caller requests `--api-key`, the runtime refuses rather than starting an unauthenticated
+and the caller requests `--api-key`, `conda-model-core` refuses rather than starting an unauthenticated
 server. When `extra_args` is false, user flags are warned about and ignored. Descriptor content is
 byte-identical across subdirs for each build. `llamacpp-engine`'s forge build omits the decision
 capability because its pinned runtime lacks it; all other engines use the same descriptor across
@@ -234,21 +234,21 @@ ecosystems. Platform differences come from placeholders and prefix-local executa
 The canonical machine-readable contract is the repo-root
 [engine descriptor JSON Schema](../schemas/conda-model-engine.v1.schema.json). It validates the
 conda-model extensions as well as the proposed portable fields; cross-field serve safety checks remain
-in the runtime. The
+in `conda-model-core`. The
 {download}`draft engine-descriptor CEP <../spec/ceps/cep-XXXX-model-engine-descriptors.md>` specifies the
 portable behavior, and the {download}`draft pointer CEP <../spec/ceps/cep-XXXX-model-pointer-files.md>` defines
 `engine_args` and `source_purl`.
 
-#### Runtime and engine version skew
+#### Core and engine version skew
 
-The conda plugin uses the runtime in its **host** environment, while the descriptor, engine and
-adapter are in the target prefix. `cm` uses its own installed runtime. The table describes the
+The conda plugin uses `conda-model-core` from its **host** environment, while the descriptor, engine and
+adapter are in the target prefix. `cm` uses its own installed copy. The table describes the
 checked-in engines, not arbitrary future engines. "Old" means WIP revision `d7fa621`: its v1
 validator ignores `run`, `chat`, and `module`, and its run/chat dispatch is keyed by engine name.
-"New" means the descriptor-driven runtime and descriptors with these extensions. Tests exercise
+"New" means the descriptor-driven core and descriptors with these extensions. Tests exercise
 both frontends with both revisions and descriptors; they stub inference, not actual model execution.
 
-| Task and verb | New runtime + old descriptor | New runtime + new descriptor | Old runtime + either descriptor |
+| Task and verb | New core + old descriptor | New core + new descriptor | Old core + either descriptor |
 |---|---|---|---|
 | Text generation `run` | Upgrade engine: run metadata absent | Declared mode runs | Known engine's hardcoded handler runs |
 | Text generation `chat` | Upgrade engine: metadata absent | Declared REPL runs; otherwise no REPL | Known llama.cpp/MLX REPL; otherwise no REPL |
@@ -260,7 +260,7 @@ both frontends with both revisions and descriptors; they stub inference, not act
 | Embedding / ONNX `run` | Upgrade engine: metadata absent | No declared run path | Solve-only; no handler |
 | Embedding / ONNX `chat` / `serve` | No chat or serve path, or upgrade when text chat metadata is absent | No chat or serve path | No chat or serve path |
 
-A missing `run` extension is ambiguous even for a solve-only engine, so the new runtime gives an
+A missing `run` extension is ambiguous even for a solve-only engine, so the new core gives an
 upgrade instruction rather than assuming it has no handler. The current ONNX descriptor explicitly
 uses an empty `run` map to declare no run path. For text chat, absence of both `run` and `chat`
 likewise gives an upgrade instruction; a present `run` map without a chat entry means no REPL.
@@ -271,15 +271,15 @@ rather than advertised capabilities.
 The old validator accepts the new fields, but ignores their meaning. Consequently old clients can
 silently use hardcoded handlers instead of a newer descriptor's declared modes, and do not enforce
 new decision serve checks; their behavior is not a safety guarantee for new or renamed engines.
-In particular, an old host runtime can attempt decision `run` on the forge llama.cpp engine even
+In particular, an old host core can attempt decision `run` on the forge llama.cpp engine even
 though its descriptor omits that capability. This omission is not a solve-time guarantee: manually
 installing a main-only decision pointer beside the forge engine remains unsupported. Upgrade the host
-runtime and plugin together, as well as the target engine, before relying on those checks. Unknown
+core and plugin together, as well as the target engine, before relying on those checks. Unknown
 modes or schema versions rejected by
-the new runtime give a reinstall hint and an
-instruction to upgrade the frontend runtime. A future field unknown to an older runtime may instead
+the new core give a reinstall hint and an
+instruction to upgrade `conda-model-core` in the frontend environment. A future field unknown to an older core may instead
 be ignored; a new capability requiring enforcement needs explicit version coordination. These results
-alone do not justify widening runtime pins or deciding a descriptor version bump.
+alone do not justify widening the `conda-model-core` pins or deciding a descriptor version bump.
 
 Descriptor v1 remains provisional for the portable serve contract. Revisit a versioned capability or
 compatibility path if third-party clients must serve decisions from older descriptors.
@@ -308,10 +308,10 @@ specifies lazy installation, opt-in prefetch, verification, cache ownership, and
 Downloads use unique staging files and are published atomically. Concurrent downloads of the same
 digest converge on one verified cache entry. Completed files from a partial multi-file download stay
 in place for the next retry, but the model is never launched until every file verifies. A small
-per-file ownership receipt lets cleanup recognize runtime-created copies when the cache is on another
+per-file ownership receipt lets cleanup recognize materialized copies when the cache is on another
 filesystem and hardlinking is unavailable. Installed package records take precedence over those
 receipts and cache hardlinks: cleanup preserves a path tracked in `conda-meta` and discards any stale
-runtime receipt. If package ownership metadata cannot be read safely, environment cleanup retains the
+receipt. If package ownership metadata cannot be read safely, environment cleanup retains the
 file instead of guessing.
 
 Cache cleanup removes only unreferenced digest-named files from a cache carrying the conda-model
@@ -325,7 +325,7 @@ blobs. The user who configured that location manages its retention.
 ### Verification stamps
 
 Hashing every file on every launch costs seconds for a 2 GB model and minutes for a 140 GB one. So
-after a file verifies in full, the runtime records a stamp at
+after a file verifies in full, `conda-model-core` records a stamp at
 `<cache>/verified/<sha256>-<st_dev>-<st_ino>.json` holding the file's size, `mtime_ns`, and
 `ctime_ns`. A later `run`, `chat`, or `serve` (and `python -m conda_model_core.ensure`) skips the
 hash when the file is the same inode with the same size and times. The stamp is keyed on the inode:
@@ -355,13 +355,13 @@ redone. Before splitting, it requires free space of 1.1 × the declared weight b
 fails with a disk-space diagnostic.
 
 The split is produced inside the environment by the `conda-model-airllm` adapter (which
-`airllm-engine` depends on). After reading the installed pointer, the runtime invokes the adapter
+`airllm-engine` depends on). After reading the installed pointer, `conda-model-core` invokes the adapter
 with the target environment's Python as `python -I -m conda_model_airllm`. One adapter process takes
 the lock, ensures the environment's reference token, and, when the split is missing, constructs the
 model (AirLLM splits, then loads) before writing `.complete`. It releases the lock before generating,
 which is safe because the environment's token keeps the split from being collected. The on-disk
 contract (`.lock`, `.ref`, `.retain`, `.complete`, the
-`.airllm-ref-<key>` token) and its cleanup stay in the runtime, because `conda remove` runs cleanup
+`.airllm-ref-<key>` token) and its cleanup stay in `conda-model-core`, because `conda remove` runs cleanup
 from `base`, where the adapter is never installed.
 
 Refcounting follows the weights rule. `<derived>/.ref` is hardlinked into each environment's model
@@ -426,7 +426,7 @@ path; `-- --seed N --steps N --width W --height H --guidance G` override the poi
 Embedding and ONNX packages are solve-only in this POC. An unlisted task and engine pair is refused
 without materializing weights or selecting a replacement engine.
 
-`doc-summarizer` reads the same pointer and calls the runtime's llama.cpp dispatcher on **stock conda, with
+`doc-summarizer` reads the same pointer and calls the llama.cpp dispatcher in `conda-model-core` on **stock conda, with
 no plugin**. The run verb is a convenience for running by name, not a dependency of the design.
 
 ### The decision task
@@ -449,7 +449,7 @@ The state may also be `@file` or `-` (stdin). `--score ID=low,mid,high` asks for
 systemone `questions` object, and `--json` prints the raw response. `cm decide` takes the same
 arguments.
 
-The hand-off keeps the contract in the runtime and the engine code out of it. Both engines share
+The hand-off keeps the contract in `conda-model-core` and the engine code out of it. Both engines share
 the first and last steps:
 
 1. `conda_model_core.decision` builds and validates the request (per type: 1–255 choice options,
@@ -457,7 +457,7 @@ the first and last steps:
    engine's caps (`decision.limits_for`: llama.cpp takes at most 10 score levels) **before** the
    weights are materialized, so a typo costs no download.
 2. The engine answers (below).
-3. The runtime checks that every question is answered with its type's fields, then prints the
+3. `conda-model-core` checks that every question is answered with its type's fields, then prints the
    table (or the JSON) on stdout, after a `✓ <model>  N questions answered in Xs` line on stderr.
 
 Both engines report failures with the same typed errors, which `cm` and `conda model` print with
@@ -485,7 +485,7 @@ llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) ans
    `engine_args` and any native flags after `--`, with the server's log in a temp file, and polls
    `/health`. The pointer is the launch source of truth: the header remains a correctness guard and
    an input to the [authoring helper](package-authoring.md#author-a-model-pointer), never a source of
-   derived launch argv. Meanwhile the runtime draws the same status line as the Laya adapter (on a
+   derived launch argv. Meanwhile `conda-model-core` draws the same status line as the Laya adapter (on a
    terminal only); `--verbose` shows the server's own log instead.
 3. It POSTs the request in the shape llama-server requires (`decision.systemone_body`): list-shaped
    `choice` criteria become an object, and `noul` criteria keys are lowercased. Validation has
@@ -510,7 +510,7 @@ answers a `noul` question with its probability only; the table shows `|2p - 1|` 
    target environment's Python as `python -I -m conda_model_laya decide <prefix> <weights>`, with the
    request as JSON on stdin. The adapter, installed by `laya-engine`, answers with the response as
    JSON on stdout and draws its status line on stderr. When the adapter fails it prints its own reason
-   and exits non-zero; the runtime then raises an engine error naming the exit status.
+   and exits non-zero; `conda-model-core` then raises an engine error naming the exit status.
 
 Laya loads a checkpoint *directory* (`model.safetensors`, `rl_agent_config.json`, `tokenizer/`,
 `encoder/`) and silently downloads a base encoder from the Hub when part of it is missing. The
@@ -527,7 +527,7 @@ router can route a request to its `multilingual` or `typed-decisions` checkpoint
 package does not ship, so the adapter pins every request to the installed English checkpoint and
 answers any other `model` or `task` with HTTP 422.
 
-## Where the code lives, and the plugin/runtime split
+## Where the code lives, and the plugin/core split
 
 The dispatch logic lives in a conda-free package, `conda-model-core`
 (`runtime/conda_model_core/`), so it can't drift between conda and pixi:
@@ -549,15 +549,15 @@ The dispatch logic lives in a conda-free package, `conda-model-core`
 
 The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate
 package that only AirLLM environments install: `layer_shards.py` produces the derived split and
-`driver.py` loads and generates with AirLLM. The runtime reads the installed pointer and invokes its
+`driver.py` loads and generates with AirLLM. `conda-model-core` reads the installed pointer and invokes its
 module with the target Python as `python -I -m conda_model_airllm`. The Laya adapter,
 `conda-model-laya` (`engines/laya/conda_model_laya/`), follows the same layout: `layout.py` builds
-the temp checkpoint tree, `driver.py` loads Laya and builds the pinned router, and the runtime
+the temp checkpoint tree, `driver.py` loads Laya and builds the pinned router, and `conda-model-core`
 invokes `python -I -m conda_model_laya`. The diffusers adapter, `conda-model-diffusers`
 (`engines/diffusers/conda_model_diffusers/`), is the same shape for a standard engine: `layout.py`
 builds the pipeline tree and refuses any `model_index.json` component that is not a diffusers or
 transformers class, `generation.py` validates the request against the pointer's `generation`
-defaults, and `driver.py` loads the stock pipeline hard-offline and writes the PNG; the runtime
+defaults, and `driver.py` loads the stock pipeline hard-offline and writes the PNG. `conda-model-core`
 invokes `python -I -m conda_model_diffusers`. No adapter exposes a public engine command.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 

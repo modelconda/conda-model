@@ -1,7 +1,7 @@
 # conda-model
 
 Install an application, its model, and a compatible inference engine in one conda solve.
-On first use, the runtime verifies the weight files against the sizes and SHA-256 digests
+On first use, `conda-model-core` verifies the weight files against the sizes and SHA-256 digests
 in the installed model pointer. VRAM checks apply when the optional plugin reports capacity.
 
 ## The idea
@@ -20,7 +20,7 @@ A lockfile identifies the package artifacts. The model pointer identifies the we
 This repo is a POC of exactly that: a **channel of models as conda packages**. Each model package
 ships a small, versioned pointer rather than the weights themselves. Readers validate the pointer
 before fetching and verifying its files on first use. The supported recipe path packages one
-end-to-end package set: the plugin, the conda-free runtime, a llama.cpp engine contract, a thin Qwen
+end-to-end package set: the plugin, the conda-free `conda-model-core`, a llama.cpp engine contract, a thin Qwen
 0.5B pointer, and `doc-summarizer`. The wider research catalog remains documented in the
 [package catalog](docs/packages.md).
 The accepted pointer shape is in the [pointer contract](docs/how-it-works.md#2-the-pointer-file).
@@ -71,7 +71,7 @@ pixi run --locked --environment package build-forge-channel
 
 The plugin adds the `__gpu_mem` gate and the `conda model` verb. It's a conda package in the channel,
 so it installs with plain `conda install` (no pip). The supported plugin host is conda 25.5 or newer
-with Python 3.10 or newer. The standalone runtime also requires Python 3.10 or newer but does not
+with Python 3.10 or newer. `conda-model-core` also requires Python 3.10 or newer but does not
 import or depend on conda.
 
 #### 1. Install the plugin into base
@@ -391,7 +391,7 @@ See [serve many models](docs/how-to/serve-many-models.md) for the available exam
 ## Standalone doc-summarizer executable
 
 The canonical `doc-summarizer` application can also be delivered as one executable. The embedded
-artifact contains its locked Python, conda-model runtime, model pointer, and llama.cpp packages. It
+artifact contains its locked Python, `conda-model-core`, model pointer, and llama.cpp packages. It
 creates a managed user-data prefix on first use, then delegates directly to the packaged
 `doc-summarizer` command.
 
@@ -465,8 +465,8 @@ packages and managing dependencies.
 ```
 
 Other verbs work the same way — `pixi run cm fetch` (prefetch for CI) and
-`pixi run cm gc` (reclaim the weights cache after removing a model while keeping the
-runtime installed explicitly).
+`pixi run cm gc` (reclaim the weights cache after removing a model while keeping
+`conda-model-core` installed explicitly).
 
 For an experience closer to the plugin's `conda model <verb>`, add a one-line task alias:
 
@@ -498,7 +498,7 @@ packages and managing dependencies.
 ## Development
 
 The root Pixi workspace has separate development and package environments. The package environment
-uses native `rattler-build` 0.76.1 and has no editable plugin or runtime installs, so recipe tests
+uses native `rattler-build` 0.76.1 and has no editable plugin or core installs, so recipe tests
 cannot use source-tree packages by accident.
 
 Create the locked development environment and run its checks with:
@@ -565,10 +565,10 @@ to know precisely:
 - **Publish an `anaconda-models` channel** where Anaconda hosts the weights, for an end-to-end secure
   supply chain (curated, checksum-pinned, reproducible).
 - **Write a CEP** proposing a standard weight-fetching mechanism and standard model metadata for conda
-  packages, so fetching isn't tied to this project's runtime.
+  packages, so fetching isn't tied to `conda-model-core`.
 - **Seek adoption in pixi and mamba** so the model-as-dependency pattern is first-class across the
   ecosystem, not conda-only.
-- **Retire the runtime helper.** Once the standard has propagated, future engine packages can drop
+- **Retire the fetch helper.** Once the standard has propagated, future engine packages can drop
   their dependency on `conda-model-core` and rely on the built-in mechanism.
 
 ## Documentation
