@@ -21,6 +21,7 @@ from conda_model_core import cli, dispatch
 from tests.helpers import ADAPTER_ENGINE, adapter_descriptor, install_descriptor
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests" / "runtime" / "fixtures"
 
 
 def _record(name: str, floor: str | None = None):
@@ -150,7 +151,7 @@ def test_non_finite_vram_override_is_ignored(monkeypatch):
 
 def test_run_dispatch_requires_declared_task_and_engine_pair(tmp_path):
     for engine in ("llamacpp-engine", "whispercpp-engine"):
-        source = ROOT / "recipes" / engine / "conda-model-engine.json"
+        source = FIXTURES / engine / "conda-model-engine.json"
         target = tmp_path / "share" / "conda-model" / "engines" / engine / source.name
         target.parent.mkdir(parents=True)
         target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
@@ -225,7 +226,7 @@ def test_plugin_chat_on_a_run_only_adapter_points_at_run(monkeypatch, capsys, tm
 
 
 def test_runtime_text_dispatch_does_not_import_conda_or_plugin(tmp_path):
-    source = ROOT / "recipes" / "llamacpp-engine" / "conda-model-engine.json"
+    source = FIXTURES / "llamacpp-engine" / "conda-model-engine.json"
     target = (
         tmp_path / "share" / "conda-model" / "engines" / "llamacpp-engine" / source.name
     )
