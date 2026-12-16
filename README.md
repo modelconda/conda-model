@@ -93,7 +93,7 @@ conda activate ml
 $ conda model search -c ./channel qwen
 Searching channels: ./channel
 MODEL PACKAGE  VERSION  BUILD                ENGINE     VRAM  PLATFORMS          LICENSE     DESCRIPTION
-qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1128  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
+qwen2.5-0.5b   1.0.0    gguf_q4km_74a4da8_1129  llama.cpp  -     osx-arm64 (Apple)  Apache-2.0  Thin qwen2.5-0.5b Q4_K_M pointer for llama.cpp
 ```
 
 The local build emits the model package for the current platform. CI builds the same recipe on
@@ -106,7 +106,7 @@ The solver pulls a compatible engine and its runtime in one solve. This example 
 ```console
 $ conda install --override-channels -c ./channel -c defaults "qwen2.5-0.5b[build=gguf_*]"
 The following NEW packages will be INSTALLED:
-  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1128
+  qwen2.5-0.5b     channel::qwen2.5-0.5b-1.0.0-gguf_q4km_74a4da8_1129
   llamacpp-engine  channel::llamacpp-engine-0.3.0
   llama.cpp        pkgs/main::llama.cpp-0.6.0-...
 ```
@@ -131,7 +131,7 @@ still installs:
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install --dry-run -c ./channel -c defaults "llama-3.3-70b[build=gguf_*]"
 CondaModelMemoryError: refusing to install ... llama-3.3-70b needs __gpu_mem >=48 GiB
 $ CONDA_OVERRIDE_GPU_MEM=4 conda install -c ./channel -c defaults "llama-3.3-70b[build=safetensors_*]"
-  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_121
+  llama-3.3-70b        channel::llama-3.3-70b-1.0.0-safetensors_bf16_16db48c_122
   airllm-engine        channel::airllm-engine-0.1.0-h13
   conda-model-airllm   channel::conda-model-airllm-0.1.0-py_13
   airllm               channel::airllm-4.0.0-py_1
@@ -185,12 +185,13 @@ progress bar per token) with no status line.
 
 `laya-en-421m` is a **decision** model: it reads a state and answers typed questions with calibrated
 probabilities in one forward pass, generating nothing. It runs on llama.cpp's own `llama-server`,
-from either channel. `decide` starts a `llama-server` for one request and stops it again:
+from the main channel for now. conda-forge's current `llama.cpp` can't load next to Python
+([modelconda/infra#58](https://github.com/modelconda/infra/issues/58)). `decide` starts a `llama-server` for one request and stops it again:
 
 ```console
 $ conda install --override-channels -c ./channel -c defaults laya-en-421m
-  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_1115
-  llamacpp-engine   channel::llamacpp-engine-0.3.0-h21
+  laya-en-421m      channel::laya-en-421m-1.0.0-gguf_q80_c06528c_1116
+  llamacpp-engine   channel::llamacpp-engine-0.3.0-h22
   llama.cpp         pkgs/main::llama.cpp-0.6.0-...
 $ conda model decide laya-en-421m "Customer: I was charged twice for my order and nobody answers the phone." \
     --choice department=billing,technical,shipping --score "urgency=can wait,this week,today,right now"
