@@ -194,7 +194,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         dest="format",
         default=None,
         metavar="FORMAT",
-        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml, safetensors, laya, "
+        help="weight format to select (e.g. gguf, mlx, gptq, onnx, ggml, safetensors, "
         "diffusers)",
     )
     p_install.add_argument(
@@ -202,7 +202,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         dest="engine",
         default=None,
         metavar="ENGINE",
-        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp, airllm, laya, diffusers)",
+        help="engine to target (llamacpp, mlx, vllm, onnx, whispercpp, airllm, diffusers)",
     )
     p_install.add_argument(
         "--quant",
@@ -322,7 +322,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
     p_serve.add_argument(
         "--api-key",
         default=None,
-        help="require this API key (llama.cpp, vLLM, Laya; MLX's server has no auth flag)",
+        help="require this API key (llama.cpp, vLLM; MLX's server has no auth flag)",
     )
 
     p_fetch = sub.add_parser(
@@ -846,7 +846,7 @@ def _cmd_serve(
         _err(
             "  Serving is wired for text-generation (llama.cpp, MLX, vLLM; OpenAI-compatible)"
         )
-        _err("  and decision (laya-engine, llamacpp-engine; /v1/systemone).")
+        _err("  and decision (llamacpp-engine; /v1/systemone).")
         if task == dispatch.TEXT_TO_IMAGE:
             _err(
                 f'  one-shot:  conda model run {model} "a red fox in snow" [-o fox.png]'

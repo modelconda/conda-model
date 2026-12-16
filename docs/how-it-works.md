@@ -22,8 +22,8 @@ libmamba solver reading normal metadata.
   are build-string variants (`{format}_{quant}_{hash}_{build_number}`) selected by MatchSpec. They carry
   a small pointer file (see below) and `depends` edges to a compatible engine, without weights.
 - **Engine packages** (`llamacpp-engine`, `vllm-engine`, `mlx-engine`, `airllm-engine`,
-  `whispercpp-engine`, `onnx-engine`, `diffusers-engine`, and the interim `laya-engine`) depend on
-  the real runtime (`llama.cpp`, `vllm`, `airllm`, `diffusers`, `laya`, …)
+  `whispercpp-engine`, `onnx-engine`, `diffusers-engine`) depend on
+  the real runtime (`llama.cpp`, `vllm`, `airllm`, `diffusers`, …)
   and declare their hardware needs.
 - **Tool packages** (`doc-summarizer`) list a model in their own `run` dependencies.
 
@@ -32,7 +32,7 @@ Two kinds of constraint make the match trustworthy:
 **Format → engine.** Each model build depends on an engine that can load its format. GGUF
 builds require `llamacpp-engine`, GPTQ builds require `vllm-engine`, MLX builds require
 `mlx-engine`, unquantized `safetensors` builds require `airllm-engine`, `diffusers` pipelines
-require `diffusers-engine`, and `laya` decision checkpoints require `laya-engine`. These dependencies do
+require `diffusers-engine`. These dependencies do
 not exclude an unrelated model using another engine.
 
 Different-format models can share an environment when their runtime dependencies are compatible.
@@ -411,17 +411,15 @@ The supported command matrix is explicit:
 | text-generation        | `mlx-engine`            | yes   | yes    | yes     |
 | text-generation        | `vllm-engine`           | yes   | no     | yes     |
 | text-generation        | `airllm-engine`         | yes   | no     | no      |
-| decision               | `llamacpp-engine`²      | yes¹  | no     | yes     |
-| decision               | `laya-engine` (interim) | yes¹  | no     | yes     |
+| decision               | `llamacpp-engine`       | yes¹  | no     | yes     |
 | speech-to-text         | `whispercpp-engine`     | yes   | no     | no      |
 | image-text-to-text     | `llamacpp-engine`       | yes   | no     | no      |
-| text-to-image          | `diffusers-engine`      | yes³  | no     | no      |
+| text-to-image          | `diffusers-engine`      | yes²  | no     | no      |
 | embedding              | `llamacpp-engine`       | no    | no     | no      |
 | text-generation        | `onnx-engine`           | no    | no     | no      |
 
 ¹ `run` on a decision model takes the same arguments as `decide`.
-² GGUF decision models, main channel only (`llama.cpp` 0.6.0 on `pkgs/main`).
-³ `run` writes one PNG (`-o out.png`, default `./<model>-<UTC time>-<seed>.png`) and prints its
+² `run` writes one PNG (`-o out.png`, default `./<model>-<UTC time>-<seed>.png`) and prints its
 path; `-- --seed N --steps N --width W --height H --guidance G` override the pointer's
 `generation` defaults.
 
@@ -440,10 +438,10 @@ statement true). Every answer is a calibrated probability distribution; nothing 
 ```console
 $ conda model decide laya-en-421m "Customer: I was charged twice and nobody answers the phone." \
     --choice department=billing,technical,shipping --noul "refund=The customer wants a refund."
-✓ laya-en-421m  2 questions answered in 6s
+✓ laya-en-421m  2 questions answered in 1s
 QUESTION    ANSWER   CONFIDENCE  PROBABILITIES
-department  billing  0.98        billing=0.98 shipping=0.01 technical=0.00
-refund      true     0.81        true=0.81 false=0.19
+department  billing  0.97        billing=0.98 shipping=0.01 technical=0.00
+refund      true     0.62        true=0.81 false=0.19
 ```
 
 The state may also be `@file` or `-` (stdin). `--score ID=low,mid,high` asks for a level,
@@ -451,8 +449,7 @@ The state may also be `@file` or `-` (stdin). `--score ID=low,mid,high` asks for
 systemone `questions` object, and `--json` prints the raw response. `cm decide` takes the same
 arguments.
 
-The hand-off keeps the contract in `conda-model-core` and the engine code out of it. Both engines share
-the first and last steps:
+The hand-off keeps the contract in `conda-model-core` and the engine code out of it:
 
 1. `conda_model_core.decision` builds and validates the request (per type: 1–255 choice options,
    at least two score levels, optional `true`/`false` noul criteria) and checks it against the
@@ -462,13 +459,13 @@ the first and last steps:
 3. `conda-model-core` checks that every question is answered with its type's fields, then prints the
    table (or the JSON) on stdout, after a `✓ <model>  N questions answered in Xs` line on stderr.
 
-Both engines report failures with the same typed errors, which `cm` and `conda model` print with
+Failures use typed errors, which `cm` and `conda model` print with
 the same exit codes: `DecisionRequestError` (exit 2), and `DecisionEngineError` or
 `DecisionResponseError` (exit 1).
 
 #### On llama.cpp: a temporary `llama-server`
 
-llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) answers the 
+llama.cpp has no one-shot decision CLI. Its `llama-server` (`pkgs/main` 0.6.0, conda-forge 13209, and later) answers the
 `POST /v1/systemone` contract itself, so `dispatch._run_llamacpp_decision` (with
 `conda_model_core/llama_server.py`) runs one for the length of a single decision:
 
@@ -487,7 +484,7 @@ llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) ans
    `engine_args` and any native flags after `--`, with the server's log in a temp file, and polls
    `/health`. The pointer is the launch source of truth: the header remains a correctness guard and
    an input to the [authoring helper](package-authoring.md#author-a-model-pointer), never a source of
-   derived launch argv. Meanwhile `conda-model-core` draws the same status line as the Laya adapter (on a
+   derived launch argv. Meanwhile `conda-model-core` draws a status line (on a
    terminal only); `--verbose` shows the server's own log instead.
 3. It POSTs the request in the shape llama-server requires (`decision.systemone_body`): list-shaped
    `choice` criteria become an object, and `noul` criteria keys are lowercased. Validation has
@@ -500,34 +497,10 @@ llama.cpp has no one-shot decision CLI. Its `llama-server` (0.6.0 and later) ans
 
 `conda model serve` on a GGUF decision model runs the same `llama-server` with the same pointer
 `engine_args` in the foreground, so `/v1/systemone` (and `/health`) are llama.cpp's own,
-and clients send llama-server's request shape. It is narrower than Laya's app: `choice` criteria
-must be an object, `noul` criteria keys must be exactly `"true"`/`"false"`, a `score` question takes
-2–10 levels, and there is no `/v1/systemone/batch`, `option_order` or `labels`. That is why
-`laya-en-421m`'s GGUF builds are opt-in and its default is still the interim build. llama-server
-answers a `noul` question with its probability only; the table shows `|2p - 1|` as its confidence.
-
-#### On the interim Laya engine
-
-1. The generic Python adapter runner selects `conda_model_laya` from the descriptor and invokes the
-   target environment's Python as `python -I -m conda_model_laya decide <prefix> <weights>`, with the
-   request as JSON on stdin. The adapter, installed by `laya-engine`, answers with the response as
-   JSON on stdout and draws its status line on stderr. When the adapter fails it prints its own reason
-   and exits non-zero; `conda-model-core` then raises an engine error naming the exit status.
-
-Laya loads a checkpoint *directory* (`model.safetensors`, `rl_agent_config.json`, `tokenizer/`,
-`encoder/`) and silently downloads a base encoder from the Hub when part of it is missing. The
-weights are materialized flat, so the adapter builds the tree from the pointer's `layout` in a
-private temp dir (`conda-model-laya-*`) by symlinking each verified file (hardlinks on Windows
-without the symlink privilege; it never copies). It runs Laya with `HF_HUB_OFFLINE=1`, and removes
-the tree when it exits, including on SIGINT/SIGTERM. A tree left by a crash is deleted on a later
-start once it is a day old, unless its owner still holds the tree's lock. On Windows such a tree
-pins the cache blobs it hardlinks until then.
-
-`conda model serve laya-en-421m` runs laya's own FastAPI app (`POST /v1/systemone`,
-`POST /v1/systemone/batch`, `GET /health`; `--api-key` enables bearer auth) on that tree. Laya's
-router can route a request to its `multilingual` or `typed-decisions` checkpoints, which this
-package does not ship, so the adapter pins every request to the installed English checkpoint and
-answers any other `model` or `task` with HTTP 422.
+and clients send llama-server's request shape. It is narrower than Laya's own app: `choice`
+criteria must be an object, `noul` criteria keys must be exactly `"true"`/`"false"`, a `score`
+question takes 2–10 levels, and there is no `/v1/systemone/batch`, `option_order` or `labels`.
+llama-server answers a `noul` question with its probability only; the table shows `|2p - 1|` as its confidence.
 
 ## Where the code lives, and the plugin/core split
 
@@ -559,10 +532,7 @@ release. A documented API will replace this list.
 The AirLLM adapter, `conda-model-airllm` (`engines/airllm/conda_model_airllm/`), is a separate
 package that only AirLLM environments install: `layer_shards.py` produces the derived split and
 `driver.py` loads and generates with AirLLM. `conda-model-core` reads the installed pointer and invokes its
-module with the target Python as `python -I -m conda_model_airllm`. The Laya adapter,
-`conda-model-laya` (`engines/laya/conda_model_laya/`), follows the same layout: `layout.py` builds
-the temp checkpoint tree, `driver.py` loads Laya and builds the pinned router, and `conda-model-core`
-invokes `python -I -m conda_model_laya`. The diffusers adapter, `conda-model-diffusers`
+module with the target Python as `python -I -m conda_model_airllm`. The diffusers adapter, `conda-model-diffusers`
 (`engines/diffusers/conda_model_diffusers/`), is the same shape for a standard engine: `layout.py`
 builds the pipeline tree and refuses any `model_index.json` component that is not a diffusers or
 transformers class, `generation.py` validates the request against the pointer's `generation`
