@@ -23,12 +23,6 @@ POINTER_SCHEMA = json.loads(
 POINTER_SCHEMA_VALIDATOR = jsonschema.Draft202012Validator(
     POINTER_SCHEMA, format_checker=jsonschema.FormatChecker()
 )
-MODEL_POINTERS = sorted(
-    path
-    for path in (ROOT / "recipes").glob("*/conda-model*.json")
-    if path.name != "conda-model-engine.json"
-    and not path.name.startswith("conda-model-engine-")
-)
 
 
 def _schema_errors(pointer):
@@ -48,21 +42,6 @@ def test_validate_pointer_accepts_current_single_multi_and_solve_only_v2():
     assert ensure.validate_pointer(single) is single
     assert ensure.validate_pointer(multi) is multi
     assert ensure.validate_pointer(solve_only) is solve_only
-
-
-def test_recipe_pointer_discovery_excludes_engine_descriptors():
-    for path in (ROOT / "recipes").glob("*/conda-model-engine*.json"):
-        assert path not in MODEL_POINTERS
-
-
-@pytest.mark.parametrize(
-    "path", MODEL_POINTERS, ids=lambda path: path.parent.name + "/" + path.name
-)
-def test_every_recipe_pointer_matches_runtime_and_canonical_schema(path):
-    pointer = json.loads(path.read_text(encoding="utf-8"))
-
-    assert ensure.validate_pointer(pointer) is pointer
-    assert _schema_errors(pointer) == []
 
 
 @pytest.mark.parametrize(

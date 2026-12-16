@@ -15,11 +15,11 @@ from conda_model_core import (
 )
 from conda_model_core.exceptions import EngineDescriptorError
 
-ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def _install_descriptor(prefix: Path, engine: str) -> None:
-    source = ROOT / "recipes" / engine / "conda-model-engine.json"
+    source = FIXTURES / engine / "conda-model-engine.json"
     descriptor = json.loads(source.read_text(encoding="utf-8"))
     path = prefix / "share" / "conda-model" / "engines" / engine / source.name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,9 +59,7 @@ def test_serve_resolver_never_infers_or_swaps_engines(tmp_path):
 
 def _descriptor(engine: str, *, forge: bool = False) -> dict:
     filename = "conda-model-engine-forge.json" if forge else "conda-model-engine.json"
-    return json.loads(
-        (ROOT / "recipes" / engine / filename).read_text(encoding="utf-8")
-    )
+    return json.loads((FIXTURES / engine / filename).read_text(encoding="utf-8"))
 
 
 def _install_decision(prefix: Path, descriptor: dict) -> dict:
@@ -77,7 +75,7 @@ def _install_decision(prefix: Path, descriptor: dict) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(descriptor), encoding="utf-8")
     pointer = json.loads(
-        (ROOT / "recipes" / "laya-en-421m" / "conda-model-gguf-q8_0.json").read_text(
+        (FIXTURES / "laya-en-421m" / "conda-model-gguf-q8_0.json").read_text(
             encoding="utf-8"
         )
     )

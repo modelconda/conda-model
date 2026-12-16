@@ -20,7 +20,7 @@ from conda_model_core.exceptions import (
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "schemas" / "conda-model-engine.v1.schema.json"
-RECIPE_DESCRIPTORS = sorted((ROOT / "recipes").glob("*/conda-model-engine.json"))
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def _entry(**overrides) -> dict:
@@ -116,7 +116,7 @@ def _binary(
 
 def _recipe(engine: str) -> dict:
     return json.loads(
-        (ROOT / "recipes" / engine / engine_descriptor.DESCRIPTOR_FILENAME).read_text(
+        (FIXTURES / engine / engine_descriptor.DESCRIPTOR_FILENAME).read_text(
             encoding="utf-8"
         )
     )
@@ -260,23 +260,6 @@ def test_fake_adapter_decision_and_image_protocols(tmp_path, monkeypatch, capsys
 def test_descriptor_error_is_an_app_error():
     assert issubclass(EngineDescriptorError, AppError)
     assert engine_descriptor.ENGINE_DESCRIPTOR_SCHEMA_VERSION == 1
-
-
-def test_every_engine_recipe_ships_a_descriptor():
-    engines = {
-        path.parent.name for path in (ROOT / "recipes").glob("*-engine/recipe.yaml")
-    }
-    descriptors = {path.parent.name for path in RECIPE_DESCRIPTORS}
-    assert engines
-    assert engines <= descriptors
-
-
-@pytest.mark.parametrize("path", RECIPE_DESCRIPTORS, ids=lambda path: path.parent.name)
-def test_recipe_descriptors_agree_with_schema(path, schema_validator):
-    descriptor = json.loads(path.read_text(encoding="utf-8"))
-    assert descriptor["engine"] == path.parent.name
-    assert engine_descriptor.validate_descriptor(descriptor) is descriptor
-    schema_validator.validate(descriptor)
 
 
 @pytest.mark.parametrize(

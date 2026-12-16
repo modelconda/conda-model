@@ -40,6 +40,7 @@ from conda_model_core.progress import ERASE_LINE
 from tests.helpers import Terminal
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 LAYA_ARGS = ["--ctx-size", "4096", "--batch-size", "4096", "--ubatch-size", "4096"]
 
 STATE = "Customer: I was charged twice for my order and nobody answers the phone."
@@ -728,7 +729,7 @@ def installed_decision(tmp_path, monkeypatch):
     )
     descriptor.parent.mkdir(parents=True)
     shutil.copyfile(
-        ROOT / "recipes" / "llamacpp-engine" / engine_descriptor.DESCRIPTOR_FILENAME,
+        FIXTURES / "llamacpp-engine" / engine_descriptor.DESCRIPTOR_FILENAME,
         descriptor,
     )
     server = prefix / "bin" / "llama-server"
