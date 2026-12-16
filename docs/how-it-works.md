@@ -1,9 +1,9 @@
 # How it works
 
 For the connected visual overview, start with
-[architecture](explanation/architecture.md). This page is the implementation
-reference for [the model tutorial](tutorials/first-model.md) and
-[the application tutorial](tutorials/first-application.md).
+[architecture](https://modelconda.org/explanation/architecture/). This page is the implementation
+reference for [the model tutorial](https://modelconda.org/tutorials/first-model/) and
+[the application tutorial](https://modelconda.org/examples/tutorials/first-application/).
 
 An inference stack combines system libraries, a Python (or native)
 engine, and model weights. conda-model puts all three in one solver graph so `conda install`
@@ -61,7 +61,7 @@ context length, and KV-cache size, none of which a single `>=N` captures. It rel
 gross mismatch ("40 GB-class stack on an 8 GB card") when capacity is reported
 and the check completes successfully. It is not a right-sizing tool. An absent
 report or an internal compatibility-check failure does not block installation. The
-{download}`draft __gpu_mem CEP <../spec/ceps/cep-XXXX-gpu-mem-virtual-package.md>` defines the portable
+draft __gpu_mem CEP defines the portable
 virtual-package semantics.
 
 For AirLLM builds, `__gpu_mem` means something different: a **per-layer** floor. AirLLM streams
@@ -235,8 +235,8 @@ The canonical machine-readable contract is the repo-root
 [engine descriptor JSON Schema](../schemas/conda-model-engine.v1.schema.json). It validates the
 conda-model extensions as well as the proposed portable fields; cross-field serve safety checks remain
 in `conda-model-core`. The
-{download}`draft engine-descriptor CEP <../spec/ceps/cep-XXXX-model-engine-descriptors.md>` specifies the
-portable behavior, and the {download}`draft pointer CEP <../spec/ceps/cep-XXXX-model-pointer-files.md>` defines
+draft engine-descriptor CEP specifies the
+portable behavior, and the draft pointer CEP defines
 `engine_args` and `source_purl`.
 
 #### Core and engine version skew
@@ -304,7 +304,7 @@ Prefetch is a best-effort optimization: its failures never abort installation. T
 Without opt-in, online, non-quiet installs may print an advisory notice for models with pending
 weights. The notice checks file type and size without hashing cached blobs; verification still
 happens before use. The
-{download}`draft weights-client-behavior CEP <../spec/ceps/cep-XXXX-model-weights-client-behavior.md>`
+draft weights-client-behavior CEP
 specifies lazy installation, opt-in prefetch, verification, cache ownership, and cleanup.
 
 Downloads use unique staging files and are published atomically. Concurrent downloads of the same
@@ -483,7 +483,7 @@ llama.cpp has no one-shot decision CLI. Its `llama-server` (`pkgs/main` 0.6.0 an
 2. It starts `llama-server -m <gguf> --host 127.0.0.1 --port <free port>` plus the pointer's
    `engine_args` and any native flags after `--`, with the server's log in a temp file, and polls
    `/health`. The pointer is the launch source of truth: the header remains a correctness guard and
-   an input to the [authoring helper](package-authoring.md#author-a-model-pointer), never a source of
+   an input to the [authoring helper](https://modelconda.org/recipes/package-authoring/#author-a-model-pointer), never a source of
    derived launch argv. Meanwhile `conda-model-core` draws a status line (on a
    terminal only); `--verbose` shows the server's own log instead.
 3. It POSTs the request in the shape llama-server requires (`decision.systemone_body`): list-shaped

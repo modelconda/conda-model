@@ -18,7 +18,7 @@ packaged applications.
 Installation must use the project's own channel and exactly one approved runtime
 ecosystem. The shortened install command in this table is a syntax reference,
 not a substitute for the complete channel flags in
-[your first model](../tutorials/first-model.md).
+[your first model](https://modelconda.org/tutorials/first-model/).
 
 `conda model install` adds a model to an existing environment. Create the target
 first. It translates format and quantization options into ordinary package
@@ -84,6 +84,6 @@ Applications such as `doc-summarizer` do not require conda or the model plugin
 inside their environment. The tutorial's tooling host uses the editable plugin
 from this checkout because the project is not released.
 
-See [architecture](../explanation/architecture.md),
-[your first application](../tutorials/first-application.md), and
-[workspace tasks](../how-to/use-workspaces.md) for complete workflows.
+See [architecture](https://modelconda.org/explanation/architecture/),
+[your first application](https://modelconda.org/examples/tutorials/first-application/), and
+[workspace tasks](https://modelconda.org/examples/how-to/use-workspaces/) for complete workflows.
