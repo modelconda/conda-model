@@ -2,8 +2,9 @@ import sys
 import types
 from types import SimpleNamespace
 
-import conda_model
 import pytest
+
+import conda_model
 from conda_model import gpu_mem, vram_gate
 
 GIB = 1024**3

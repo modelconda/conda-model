@@ -1,3 +1,26 @@
+[build-system]
+requires = ["setuptools>=77", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "conda-model"
+dynamic = ["version"]
+description = "conda plugin for model packages: conda model commands and the __gpu_mem virtual package"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+# conda itself is only distributed as a conda package, so it is not listed here.
+dependencies = ["conda-model-core>=0.2,<0.3", "nvidia-ml-py"]
+
+[project.urls]
+Repository = "https://github.com/modelconda/conda-model"
+
+[project.entry-points.conda]
+conda-model = "conda_model"
+
+[tool.setuptools_scm]
+
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
 testpaths = ["tests"]
@@ -35,8 +58,9 @@ conda = ">=25.5"
 nvidia-ml-py = "*"
 
 [tool.pixi.pypi-dependencies]
-conda-model-core = { path = "runtime", editable = true }
-conda-model = { path = "plugin", editable = true }
+# ponytail: core from its git repository until conda-model-core 0.2.0 is released.
+conda-model-core = { git = "https://github.com/modelconda/conda-model-core.git", rev = "f2e8cf929140d9c55b4051828aa3106b2053ca0f" }
+conda-model = { path = ".", editable = true }
 
 [tool.pixi.feature.dev.dependencies]
 pytest = ">=8"
@@ -46,9 +70,9 @@ pyyaml = "*"
 
 [tool.pixi.feature.dev.tasks]
 test = { cmd = "pytest", description = "Run focused tests" }
-lint = { cmd = "ruff check runtime plugin tests docs/conf.py", description = "Check Python source" }
-format = { cmd = "ruff format runtime plugin tests docs/conf.py", description = "Format Python source" }
-format-check = { cmd = "ruff format --check runtime plugin tests docs/conf.py", description = "Check Python formatting" }
+lint = { cmd = "ruff check src tests docs/conf.py", description = "Check Python source" }
+format = { cmd = "ruff format src tests docs/conf.py", description = "Format Python source" }
+format-check = { cmd = "ruff format --check src tests docs/conf.py", description = "Check Python formatting" }
 check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
 
 [tool.pixi.feature.compat310.dependencies]

@@ -1,12 +1,10 @@
 import builtins
-import os
 import subprocess
 import sys
 from importlib.metadata import distribution
 from pathlib import Path
 from types import SimpleNamespace
 
-import conda_model
 import pytest
 from conda.plugins.types import (
     CondaPostCommand,
@@ -15,13 +13,14 @@ from conda.plugins.types import (
     CondaSubcommand,
     CondaVirtualPackage,
 )
-from conda_model import gpu_mem, subcommand, vram_gate
 from conda_model_core import cli, dispatch
 
+import conda_model
+from conda_model import gpu_mem, subcommand, vram_gate
 from tests.helpers import ADAPTER_ENGINE, adapter_descriptor, install_descriptor
 
-ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "tests" / "runtime" / "fixtures"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures"
 
 
 def _record(name: str, floor: str | None = None):
@@ -41,10 +40,7 @@ helpers = {
 }
 assert not helpers, helpers
 """
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT / "plugin")
-
-    subprocess.run([sys.executable, "-c", code], check=True, env=env)
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_hooks_use_public_typed_payloads(monkeypatch):
@@ -243,10 +239,7 @@ assert handler is not None
 assert "conda" not in sys.modules
 assert "conda_model" not in sys.modules
 """
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT / "runtime")
-
-    subprocess.run([sys.executable, "-S", "-c", code], check=True, env=env)
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_engine_resolver_supports_windows_conda_layout(tmp_path, monkeypatch):

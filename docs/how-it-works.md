@@ -172,7 +172,7 @@ Changing the meaning of an existing field requires a new schema version. Package
 the `conda-model-core` validator, and readers must support a new version before packages begin emitting it.
 This validator is the first supported definition of version 2. Earlier hand-built PoC artifacts were
 never a published contract and must be rebuilt against it. The canonical machine-readable contract
-is the repo-root [pointer JSON Schema](../schemas/conda-model.v2.schema.json), with cross-field and
+is the [pointer JSON Schema](https://github.com/modelconda/conda-model-core/blob/main/schemas/conda-model.v2.schema.json), with cross-field and
 filesystem checks retained in the `conda-model-core` validator.
 
 ### Engine descriptor contract
@@ -231,8 +231,8 @@ byte-identical across subdirs for each build. `llamacpp-engine`'s forge build om
 capability because its pinned runtime lacks it; all other engines use the same descriptor across
 ecosystems. Platform differences come from placeholders and prefix-local executable lookup.
 
-The canonical machine-readable contract is the repo-root
-[engine descriptor JSON Schema](../schemas/conda-model-engine.v1.schema.json). It validates the
+The canonical machine-readable contract is the
+[engine descriptor JSON Schema](https://github.com/modelconda/conda-model-core/blob/main/schemas/conda-model-engine.v1.schema.json). It validates the
 conda-model extensions as well as the proposed portable fields; cross-field serve safety checks remain
 in `conda-model-core`. The
 draft engine-descriptor CEP specifies the
@@ -505,7 +505,7 @@ llama-server answers a `noul` question with its probability only; the table show
 ## Where the code lives, and the plugin/core split
 
 The dispatch logic lives in a conda-free package, `conda-model-core`
-(`runtime/conda_model_core/`), so it can't drift between conda and pixi:
+([`conda-model-core`](https://github.com/modelconda/conda-model-core)), so it can't drift between conda and pixi:
 
 - `dispatch.py` — descriptor-selected built-in and Python-adapter `run`/`chat`/`decide` hand-off,
   and descriptor-driven `serve`.
@@ -540,7 +540,7 @@ defaults, and `driver.py` loads the stock pipeline hard-offline and writes the P
 invokes `python -I -m conda_model_diffusers`. No adapter exposes a public engine command.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
-The plugin (`plugin/conda_model/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
+The plugin (`src/conda_model/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
 entry-point keeps conda-model implementation imports inside hook functions and actions. Each hook
 loads its public payload from `conda.plugins.types` and imports only the implementation it needs:
 

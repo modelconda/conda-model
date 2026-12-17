@@ -4,9 +4,10 @@ Guidance for AI agents working in this repository.
 
 ## What lives here
 
-`runtime/` is `conda-model-core` (import `conda_model_core`, command `cm`). `plugin/` is the
-`conda-model` conda plugin (import `conda_model`). `schemas/` holds the pointer and engine descriptor
-JSON Schemas. Recipes for every package, including these two, live in `modelconda/recipes`.
+`src/conda_model/` is the `conda-model` conda plugin. It depends on `conda-model-core` (import
+`conda_model_core`, command `cm`), which lives in `modelconda/conda-model-core` together with the
+pointer and engine descriptor JSON Schemas. The version comes from the git tag through
+setuptools-scm. Recipes for every package, including these two, live in `modelconda/recipes`.
 
 ## Dependencies point one way
 
@@ -26,7 +27,7 @@ recipe that carries it.
 
 ## Tests
 
-Client tests read fixtures from `tests/runtime/fixtures/`, never from a recipe tree. The recipes
+Client tests read fixtures from `tests/fixtures/`, never from a recipe tree. The recipes
 repository validates every real pointer and descriptor against the released core, so a copied
 fixture that drifts from its recipe is caught there.
 

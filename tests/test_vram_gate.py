@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+
 from conda_model import vram_gate
 
 

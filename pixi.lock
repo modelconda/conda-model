@@ -137,8 +137,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-4-hd3eb1b0_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tomli-w-1.2.0-pyhd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tzdata-2026c-he532380_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       osx-arm64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-25.4.0-pyhdf14ebd_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-4-hd3eb1b0_1.conda
@@ -242,8 +242,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zlib-1.3.2-hb4cf58c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstandard-0.25.0-py310hb3cf4b8_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       win-64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-25.4.0-pyhdf14ebd_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
@@ -334,8 +334,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zlib-1.3.2-h1c6eee0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstandard-0.25.0-py310hb03e5ee_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstd-1.5.7-h56299aa_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
   compat314:
     channels:
     - url: https://repo.anaconda.com/pkgs/main/
@@ -473,8 +473,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tomli-w-1.2.0-pyhd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tzdata-2026c-he532380_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       osx-arm64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
@@ -595,8 +595,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/yaml-cpp-0.9.0-h9fe17f6_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zlib-1.3.2-hb4cf58c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       win-64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-launchers-24.7.1-hd3eb1b0_6.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
@@ -705,8 +705,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/yaml-cpp-0.9.0-h9081779_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zlib-1.3.2-h1c6eee0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstd-1.5.7-h56299aa_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
   default:
     channels:
     - url: https://repo.anaconda.com/pkgs/main/
@@ -833,8 +833,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tomli-w-1.2.0-pyhd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tzdata-2026c-he532380_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       osx-arm64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
@@ -945,8 +945,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/yaml-cpp-0.9.0-h9fe17f6_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zlib-1.3.2-hb4cf58c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       win-64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-launchers-24.7.1-hd3eb1b0_6.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
@@ -1044,8 +1044,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/yaml-cpp-0.9.0-h9081779_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zlib-1.3.2-h1c6eee0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstd-1.5.7-h56299aa_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
   dev:
     channels:
     - url: https://repo.anaconda.com/pkgs/main/
@@ -1183,8 +1183,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tomli-w-1.2.0-pyhd3eb1b0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/tzdata-2026c-he532380_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       osx-arm64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/pybind11-abi-5-hd3eb1b0_0.conda
@@ -1306,8 +1306,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/yaml-cpp-0.9.0-h9fe17f6_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zlib-1.3.2-hb4cf58c_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/osx-arm64/zstd-1.5.7-h817c040_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
       win-64:
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-launchers-24.7.1-hd3eb1b0_6.conda
       - conda: https://repo.anaconda.com/pkgs/main/noarch/conda-libmamba-solver-26.7.0-pyh3785b3c_0.conda
@@ -1417,8 +1417,8 @@ environments:
       - conda: https://repo.anaconda.com/pkgs/main/win-64/yaml-cpp-0.9.0-h9081779_1.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zlib-1.3.2-h1c6eee0_0.conda
       - conda: https://repo.anaconda.com/pkgs/main/win-64/zstd-1.5.7-h56299aa_0.conda
-      - pypi: ./plugin
-      - pypi: ./runtime
+      - pypi: ./
+      - pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
   docs:
     channels:
     - url: https://repo.anaconda.com/pkgs/main/
@@ -9400,14 +9400,15 @@ packages:
   license_family: BSD
   size: 660146
   timestamp: 1758039218319
-- pypi: ./plugin
+- pypi: ./
   name: conda-model
   requires_dist:
-  - conda-model-core
+  - conda-model-core>=0.2,<0.3
   - nvidia-ml-py
   requires_python: '>=3.10'
-- pypi: ./runtime
+- pypi: git+https://github.com/modelconda/conda-model-core.git?rev=f2e8cf929140d9c55b4051828aa3106b2053ca0f#f2e8cf929140d9c55b4051828aa3106b2053ca0f
   name: conda-model-core
+  version: 0.2.0
   requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/01/f9/575c8d760eae1fc99651b7cc5efd96ad5379ca4d6b53750b0fb4fe983f34/imagesize-2.0.1-py3-none-any.whl
   name: imagesize

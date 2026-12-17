@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 from conda.exceptions import CondaError
-from conda_model import _gc_action, announce, fetch, gc, prefetch
 from conda_model_core import fetch as runtime_fetch
+
+from conda_model import _gc_action, announce, fetch, gc, prefetch
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -5,15 +5,12 @@ pointer to its weights, and the solver picks an inference engine and runtime tha
 and the machine. On first use the weights are downloaded and checked against the sizes and SHA-256
 digests in the pointer.
 
-This repository holds two Python packages:
-
-- **`conda-model-core`** reads installed pointers, fetches and verifies weights, and hands off to the
-  engine. Its `cm` command works under conda, pixi, mamba, and micromamba alike.
-- **`conda-model`** is a conda plugin. It adds `conda model run`, `serve`, `decide`, `search`, and
-  the other verbs, and reports GPU memory as the `__gpu_mem` virtual package so the solver can
-  refuse builds that won't fit.
-
-`schemas/` holds the JSON Schemas for model pointers and engine descriptors.
+`conda-model` is a conda plugin. It adds `conda model run`, `serve`, `decide`, `search`, and the
+other verbs, and reports GPU memory as the `__gpu_mem` virtual package so the solver can refuse
+builds that won't fit. It builds on
+[`conda-model-core`](https://github.com/modelconda/conda-model-core), which reads installed
+pointers, fetches and verifies weights, and hands off to the engine. The core's `cm` command works
+without conda, under pixi, mamba, and micromamba too.
 
 The engine, model, and application recipes live in
 [modelconda/recipes](https://github.com/modelconda/recipes), and example applications in
