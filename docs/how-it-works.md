@@ -465,7 +465,7 @@ the same exit codes: `DecisionRequestError` (exit 2), and `DecisionEngineError` 
 
 #### On llama.cpp: a temporary `llama-server`
 
-llama.cpp has no one-shot decision CLI. Its `llama-server` (`pkgs/main` 0.6.0 and later) answers the
+llama.cpp has no one-shot decision CLI. Its `llama-server` (`pkgs/main` 0.6.0, conda-forge 13209, and later) answers the
 `POST /v1/systemone` contract itself, so `dispatch._run_llamacpp_decision` (with
 `conda_model_core/llama_server.py`) runs one for the length of a single decision:
 
