@@ -540,7 +540,7 @@ defaults, and `driver.py` loads the stock pipeline hard-offline and writes the P
 invokes `python -I -m conda_model_diffusers`. No adapter exposes a public engine command.
 - `cli.py` / `bin/cm` — the manager-neutral front end, activation-independent.
 
-The plugin (`src/conda_model/`) supports conda 25.5 or newer and Python 3.10 or newer. Its
+The plugin (`src/conda_model/`) supports conda 25.5 or newer and Python 3.11 or newer. Its
 entry-point keeps conda-model implementation imports inside hook functions and actions. Each hook
 loads its public payload from `conda.plugins.types` and imports only the implementation it needs:
 

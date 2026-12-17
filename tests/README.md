@@ -1,7 +1,7 @@
 # Tests
 
 `pixi run --locked -e dev check` runs Ruff, the format check, and pytest. Run one file with
-`pixi run -e dev test -- tests/test_pointer.py`. `compat310` and `compat314` run the tests on the
+`pixi run -e dev test -- tests/test_pointer.py`. `compat311` and `compat314` run the tests on the
 oldest and newest supported Python and conda, and CI runs them on Linux, macOS, and Windows.
 
 These tests cover the `conda model` plugin: its commands and output, installation, GPU detection,

@@ -41,7 +41,7 @@ conda-forge. A pixi workspace needs both channels: `channels = ["modelconda", "c
 pixi run --locked --environment dev check
 ```
 
-`check` runs Ruff, the format check, and the tests. `compat310` and `compat314` run the tests
+`check` runs Ruff, the format check, and the tests. `compat311` and `compat314` run the tests
 against the oldest and newest supported Python and conda. Build the docs with
 `pixi run --locked --environment docs docs`.
 

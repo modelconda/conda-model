@@ -9,7 +9,7 @@ description = "conda plugin for model packages: conda model commands and the __g
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 # conda itself is only distributed as a conda package, so it is not listed here.
 dependencies = ["conda-model-core>=0.2,<0.3", "nvidia-ml-py"]
 
@@ -27,7 +27,7 @@ testpaths = ["tests"]
 markers = ["posix(reason): needs POSIX shell scripts, flock or symlinks; skipped on Windows"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = [
@@ -53,7 +53,7 @@ platforms = ["linux-64", "osx-arm64", "win-64"]
 "https://repo.anaconda.com/pkgs/main" = { mapping = { nvidia-ml-py = "nvidia-ml-py", backports-zstd = "backports.zstd", jinja2 = "jinja2", markupsafe = "markupsafe", packaging = "packaging", platformdirs = "platformdirs" } }
 
 [tool.pixi.dependencies]
-python = ">=3.10"
+python = ">=3.11"
 conda = ">=25.5"
 nvidia-ml-py = "*"
 
@@ -75,8 +75,8 @@ format = { cmd = "ruff format src tests docs/conf.py", description = "Format Pyt
 format-check = { cmd = "ruff format --check src tests docs/conf.py", description = "Check Python formatting" }
 check = { depends-on = ["lint", "format-check", "test"], description = "Run all checks" }
 
-[tool.pixi.feature.compat310.dependencies]
-python = "3.10.*"
+[tool.pixi.feature.compat311.dependencies]
+python = "3.11.*"
 conda = "25.5.*"
 
 [tool.pixi.feature.compat314.dependencies]
@@ -101,6 +101,6 @@ docs-assets = { cmd = "npm ci --prefix docs --ignore-scripts --no-audit --no-fun
 
 [tool.pixi.environments]
 dev = { features = ["dev"] }
-compat310 = { features = ["dev", "compat310"] }
+compat311 = { features = ["dev", "compat311"] }
 compat314 = { features = ["dev", "compat314"] }
 docs = { features = ["docs"], no-default-feature = true }
