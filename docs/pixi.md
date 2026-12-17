@@ -80,7 +80,7 @@ two gotchas:
   "please use a wildcard"). `pixi search qwen2.5-0.5b` (exact name) lists every build, meaning
   every quant.
 
-Run it inside the workspace (or pass `-c ./channel`) so the local channel is in scope.
+Run it inside a workspace that lists the `modelconda` channel, as shown below.
 
 ## GC is manual under pixi
 
@@ -102,16 +102,14 @@ refuses an unmarked cache instead of guessing that unrelated files are safe to d
 `CONDA_MODEL_CACHE` is set, GC removes orphaned environment copies but leaves the shared cache itself
 for the user or CI job that configured it to manage.
 
-## Trying it against the local channel
+## A workspace with a model
 
-Run `pixi run --locked --environment package build-channel` first so `./channel` exists, then point a
-fresh workspace at it (use `build-forge-channel` + `./channel-forge` + conda-forge for the conda-forge
-channel):
+The `modelconda` channel is built against conda-forge, so list both:
 
 ```toml
 # pixi.toml
 [workspace]
-channels = ["./channel", "https://repo.anaconda.com/pkgs/main"]
+channels = ["modelconda", "conda-forge"]
 platforms = ["osx-arm64"]   # your platform here
 
 [dependencies]
@@ -121,5 +119,6 @@ platforms = ["osx-arm64"]   # your platform here
 model = "cm"
 ```
 
-Then `pixi run model run qwen2.5-0.5b "What is conda?"` from the workspace directory (adjust the
-channel path if your `pixi.toml` lives elsewhere in the repo).
+Then run `pixi run model run qwen2.5-0.5b "What is conda?"` from the workspace directory. To try
+packages you built yourself from [modelconda/recipes](https://github.com/modelconda/recipes), put the
+path to its `channel-forge` directory in front of `modelconda`.

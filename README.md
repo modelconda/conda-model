@@ -22,9 +22,9 @@ The engine, model, and application recipes live in
 ## Use it
 
 ```console
-$ conda install -n base conda-model
-$ conda create -n demo python=3.13
-$ conda model install -n demo qwen2.5-0.5b
+$ conda install -n base -c modelconda -c conda-forge conda-model
+$ conda create -n demo -c conda-forge python=3.13
+$ conda model install -n demo qwen2.5-0.5b -c modelconda -c conda-forge
 $ conda model run -n demo qwen2.5-0.5b "In one sentence, what is conda?"
 ```
 
@@ -35,8 +35,8 @@ $ pixi add qwen2.5-0.5b
 $ pixi run cm run qwen2.5-0.5b "In one sentence, what is conda?"
 ```
 
-Until the `modelconda` channel is published, build the packages locally from
-[modelconda/recipes](https://github.com/modelconda/recipes) and add `-c ./channel`.
+The packages come from the `modelconda` channel on anaconda.org, which is built against
+conda-forge. A pixi workspace needs both channels: `channels = ["modelconda", "conda-forge"]`.
 
 ## Develop
 

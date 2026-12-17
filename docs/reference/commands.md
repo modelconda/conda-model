@@ -6,8 +6,8 @@ packaged applications.
 
 | Task | Host-plugin command | Plugin-free equivalent in the target environment |
 |---|---|---|
-| Discover available models | `conda model search -c ./channel` | Inspect channel packages with the package manager |
-| Select and install a GGUF model | `conda model install -p ./demos/.env/model qwen2.5-0.5b --format gguf --quant q4_k_m -c ./channel` | Install the corresponding package build and format mutex |
+| Discover available models | `conda model search -c modelconda` | Inspect channel packages with the package manager |
+| Select and install a GGUF model | `conda model install -p ./demos/.env/model qwen2.5-0.5b --format gguf --quant q4_k_m -c modelconda -c conda-forge` | Install the corresponding package build and format mutex |
 | List installed models | `conda model list -p ./demos/.env/model` | `cm list` |
 | Emit the JSON inventory | `conda model list -p ./demos/.env/model --json` | `cm list --json` |
 | Inspect a pointer | `conda model info -p ./demos/.env/model qwen2.5-0.5b` | Read the installed `conda-model.json` |
