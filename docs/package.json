@@ -1,6 +1,6 @@
 {
   "private": true,
-  "description": "Local Mermaid rendering assets for internal documentation",
+  "description": "Local Mermaid rendering assets for the documentation",
   "dependencies": {
     "mermaid": "13.0.0"
   }

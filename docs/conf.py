@@ -1,4 +1,4 @@
-"""Documentation for the checked-in model packaging proof of concept."""
+"""Documentation for conda-model."""
 
 from pathlib import Path
 
@@ -46,7 +46,7 @@ html_sidebars = {"**": ["sidebars/localtoc.html", "sidebars/edit-this-page.html"
 html_context = {
     "source_type": "github",
     "source_user": "modelconda",
-    "source_repo": "conda-model-poc",
+    "source_repo": "conda-model",
     "source_version": "main",
     "source_docs_path": "/docs/",
 }
