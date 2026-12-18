@@ -1,32 +1,32 @@
 # Running under pixi and mamba (no plugin)
 
-The same packages install under [pixi](https://pixi.sh) and mamba with no conda plugin.
-That shows the design is a *packaging convention* rather than a conda feature:
-resolution, install, and the weights handoff are all ordinary package mechanics. The `cm` command
-that drives them comes from the manager-neutral `conda-model-core` package, so it runs under any
-of conda, mamba, or pixi. This page uses pixi as the worked example.
+The same packages install under [pixi](https://pixi.sh) and mamba without the conda plugin. Solving,
+installing, and handing the weights to the engine all use ordinary package mechanics, so the design
+is a packaging convention that any conda package manager can use. The `cm` command that runs the
+models comes from the `conda-model-core` package, which doesn't depend on conda, so it works under
+conda, mamba, and pixi alike. This page uses pixi as the example.
 
-## What made it manager-agnostic
+## What makes it work without conda
 
-Two mechanisms were originally conda-only. Both were reworked so a plain `pixi add` succeeds:
+Two mechanisms used to need conda. Both were changed so a plain `pixi add` succeeds:
 
-- **The VRAM floor moved from `depends` to `constrains`.** A floor against an *absent* virtual
-  package (`__gpu_mem`) is vacuously satisfied, so it is a no-op under pixi while still enforced
-  under conda plus the plugin. Conda-libmamba-solver 26.7 and newer enforce it natively when the
-  plugin reports `__gpu_mem`. Earlier solver releases and the classic solver use the plugin's
-  post-solve compatibility check.
-- **Weight fetching left the post-link script.** It lives in the conda-free `conda-model-core`
-  package, which fetches lazily on first use. So the pointer lands as ordinary package content and
-  weights materialize on the first run.
+- The GPU memory floor moved from `depends` to `constrains`. A constraint on a virtual package that
+  isn't present (`__gpu_mem`) is always satisfied, so pixi ignores it, while conda with the plugin
+  still enforces it. conda-libmamba-solver 26.7 and newer enforce it natively when the plugin
+  reports `__gpu_mem`. Earlier solver releases and the classic solver use the plugin's post-solve
+  compatibility check.
+- Weight fetching moved out of the post-link script into `conda-model-core`, which downloads the
+  weights on first use. The pointer is installed as ordinary package content, and the weights
+  arrive on the first run.
 
-Lazy fetching is also the default under conda: a normal model install adds the pointer without
-fetching weights. With the conda plugin, `CONDA_MODEL_PREFETCH=1` opts into install-time prefetch;
-only the exact value `"1"` enables it, while unset or any other value leaves it off. Conda offline
-mode skips prefetch even with opt-in, and its failures never abort installation. Pixi and mamba do
-not run that hook; use `cm fetch` to prepare weights explicitly.
+conda also fetches lazily by default: installing a model adds the pointer without downloading the
+weights. With the conda plugin, `CONDA_MODEL_PREFETCH=1` turns on fetching at install time. Only the
+exact value `"1"` turns it on. conda's offline mode skips it, and a failed prefetch never aborts the
+installation. pixi and mamba don't run that hook, so use `cm fetch` to download the weights
+explicitly.
 
-`conda-model-core` ships the `cm` command, which mirrors the overlapping plugin verbs using the
-*same* shared dispatch code. So a one-line task alias reads exactly like the conda side:
+`cm` offers the verbs it shares with the plugin, and both run the same dispatch code. With a
+one-line task alias, the pixi commands read like the conda ones:
 
 ```toml
 # pixi.toml
@@ -46,47 +46,46 @@ pixi run model serve qwen2.5-0.5b --port 8080        # OpenAI-compatible endpoin
 pixi run model list --json
 ```
 
-The `cm` CLI supports `list`, `run`, `chat`, `decide`, `serve`, `fetch`, and `gc`. It omits
-`info`/`search`. Use `cm list` for installed model names or `cm list --json` for the
-[installed-model inventory](reference/commands.md#installed-model-inventory). Channel discovery and
-full pointer inspection stay with pixi (see below). Descriptor-driven `serve` reads the descriptor
-installed by the engine package; `run`, `chat`, and `decide` continue to use the dispatch code in
+`cm` supports `list`, `run`, `chat`, `decide`, `serve`, `fetch`, and `gc`, but not `info` or
+`search`. Use `cm list` for the installed model names, or `cm list --json` for the
+[installed-model inventory](reference/commands.md#installed-model-inventory). Searching channels and
+reading the full pointer are left to pixi, as described below. `serve` reads the descriptor that the
+engine package installs, and `run`, `chat`, and `decide` use the dispatch code in
 `conda-model-core`.
 
 ## Prefetch in CI with `fetch`
 
-`run`/`chat`/`serve`/`decide` fetch weights lazily on first use, which is unsuitable for CI because it
-puts a multi-GB download on the critical path of the first request and hides a broken/offline fetch
-until then.
-`fetch` downloads and verifies weights **now**, as an explicit, cacheable step:
+`run`, `chat`, `serve`, and `decide` download the weights on first use. In CI that puts a download of
+several GB in front of the first request, and a broken or offline download only shows up then.
+`fetch` downloads and verifies the weights right away, as an explicit step you can cache:
 
 ```bash
 pixi run model fetch                    # prefetch every installed model
 pixi run model fetch qwen2.5-0.5b       # or name specific ones
 ```
 
-It reuses the same check-first materialization, so it is a no-op once weights are present, and it
-**exits non-zero if any fetch fails**. A CI stage then fails instead of deferring the failure
-to run time. Point the cache somewhere CI persists between runs with `CONDA_MODEL_CACHE`.
+It uses the same materialization as a run, which checks for existing files first, so it does nothing
+once the weights are present. It exits with a non-zero status if any download fails, so the CI step
+fails right there instead of at run time. To keep the cache between CI runs, point
+`CONDA_MODEL_CACHE` at a directory the CI system persists.
 
-## Discovery is pixi-native
+## Searching uses pixi
 
-There is intentionally no `cm search`. Use pixi's own `pixi search`, with
-two gotchas:
+There's no `cm search` on purpose. Use `pixi search`, and keep two things in mind:
 
-- **Quote the wildcard** (`pixi search 'qwen*'`), or your shell (zsh) tries to glob `qwen*` against
-  local files and aborts before pixi runs.
-- **pixi matches exact names**, so the `*` is required for a broad search (bare `qwen` errors with
-  "please use a wildcard"). `pixi search qwen2.5-0.5b` (exact name) lists every build, meaning
-  every quant.
+- Quote the wildcard (`pixi search 'qwen*'`). Otherwise your shell, such as zsh, tries to expand
+  `qwen*` against local files and fails before pixi runs.
+- pixi matches exact names, so a broad search needs the `*`. A bare `qwen` fails with "please use a
+  wildcard". `pixi search qwen2.5-0.5b`, with the exact name, lists every build, which means every
+  quantization.
 
 Run it inside a workspace that lists the `modelconda` channel, as shown below.
 
-## GC is manual under pixi
+## Cleaning up the cache under pixi
 
-pixi runs no uninstall hook, so cache reclamation is manual. The pointer must be gone before GC can
-recognize its materialized weight files as orphaned. Keep `conda-model-core` as an explicit dependency,
-remove the model, then run GC:
+pixi runs no uninstall hook, so you reclaim cache space by hand. The pointer has to be gone before
+GC can tell that its weight files are no longer used. Keep `conda-model-core` as an explicit
+dependency, remove the model, and then run GC:
 
 ```bash
 pixi add conda-model-core
@@ -94,17 +93,17 @@ pixi remove qwen2.5-0.5b
 pixi run model gc
 ```
 
-Without the explicit dependency, removing the last model may also remove the `cm` command.
-Under conda this is automatic. The plugin's post-command hook reclaims after `conda remove`.
+Without the explicit dependency, removing the last model can also remove the `cm` command. Under
+conda this happens automatically: the plugin's post-command hook cleans up after `conda remove`.
 
-GC only removes digest-named files from a cache carrying the conda-model ownership marker. It
-refuses an unmarked cache instead of guessing that unrelated files are safe to delete. When
-`CONDA_MODEL_CACHE` is set, GC removes orphaned environment copies but leaves the shared cache itself
-for the user or CI job that configured it to manage.
+GC only removes files named by their digest, and only from a cache that carries the conda-model
+ownership marker. It refuses to touch a cache without the marker, rather than assume that unrelated
+files are safe to delete. When `CONDA_MODEL_CACHE` is set, GC removes copies in environments that are
+no longer used, and leaves the shared cache to the user or CI job that set it up.
 
 ## A workspace with a model
 
-The `modelconda` channel is built against conda-forge, so list both:
+The `modelconda` channel is built against conda-forge, so list both channels:
 
 ```toml
 # pixi.toml
