@@ -51,4 +51,4 @@ against the oldest and newest supported Python and conda. Build the docs with
   hand-off to engines
 - [Commands and environments](docs/reference/commands.md)
 - [Using pixi](docs/pixi.md)
-- [modelconda.org](https://modelconda.org/) for tutorials and the package catalog
+- [The ModelConda website](https://modelconda.github.io/) for tutorials and the package catalog

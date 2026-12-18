@@ -1,9 +1,9 @@
 # How it works
 
 For the connected visual overview, start with
-[architecture](https://modelconda.org/explanation/architecture/). This page is the implementation
-reference for [the model tutorial](https://modelconda.org/tutorials/first-model/) and
-[the application tutorial](https://modelconda.org/examples/tutorials/first-application/).
+[architecture](https://modelconda.github.io/explanation/architecture/). This page is the implementation
+reference for [the model tutorial](https://modelconda.github.io/tutorials/first-model/) and
+[the application tutorial](https://modelconda.github.io/examples/tutorials/first-application/).
 
 An inference stack combines system libraries, a Python (or native)
 engine, and model weights. conda-model puts all three in one solver graph so `conda install`
@@ -483,7 +483,7 @@ llama.cpp has no one-shot decision CLI. Its `llama-server` (`pkgs/main` 0.6.0, c
 2. It starts `llama-server -m <gguf> --host 127.0.0.1 --port <free port>` plus the pointer's
    `engine_args` and any native flags after `--`, with the server's log in a temp file, and polls
    `/health`. The pointer is the launch source of truth: the header remains a correctness guard and
-   an input to the [authoring helper](https://modelconda.org/recipes/package-authoring/#author-a-model-pointer), never a source of
+   an input to the [authoring helper](https://modelconda.github.io/recipes/package-authoring/#author-a-model-pointer), never a source of
    derived launch argv. Meanwhile `conda-model-core` draws a status line (on a
    terminal only); `--verbose` shows the server's own log instead.
 3. It POSTs the request in the shape llama-server requires (`decision.systemone_body`): list-shaped

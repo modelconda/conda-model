@@ -4,8 +4,8 @@
 models with or without conda, as `cm` under pixi. Models are ordinary conda packages: a small
 pointer file names the weights, and the solver picks the engine and runtime.
 
-Start with [your first model](https://modelconda.org/tutorials/first-model/) on
-[modelconda.org](https://modelconda.org/). This site covers the commands and how the client works.
+Start with [your first model](https://modelconda.github.io/tutorials/first-model/) on
+[the ModelConda website](https://modelconda.github.io/). This site covers the commands and how the client works.
 
 ```{toctree}
 :hidden:
