@@ -1,10 +1,10 @@
 # Commands and environments
 
-The optional `conda model` plugin runs in the conda host. Select the target
-environment with `-p` or `-n`. The plugin calls the same `conda-model-core` code as `cm` and
-packaged applications.
+The `conda model` plugin is optional and runs in the environment where conda itself is installed,
+usually base. Select the target environment with `-n` or `-p`. The plugin runs the same
+`conda-model-core` code as `cm` and packaged applications.
 
-| Task | Host-plugin command | Plugin-free equivalent in the target environment |
+| Task | With the plugin | Without the plugin, in the target environment |
 |---|---|---|
 | Discover available models | `conda model search -c modelconda` | Inspect channel packages with the package manager |
 | Select and install a GGUF model | `conda model install -n qwen -c modelconda qwen2.5-0.5b --format gguf --quant q4_k_m` | Install the corresponding package build and format mutex |
@@ -15,29 +15,28 @@ packaged applications.
 | Run one prompt | `conda model run -n qwen qwen2.5-0.5b "Hello"` | `cm run qwen2.5-0.5b "Hello"` |
 | Ask a decision model | `conda model decide -n laya laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` | `cm decide laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` |
 
-Installation must use the project's own channel and exactly one approved runtime
-ecosystem. The shortened install command in this table is a syntax reference,
-not a substitute for the complete channel flags in
-[your first model](https://modelconda.github.io/tutorials/first-model/).
+The install command assumes conda-forge is your configured channel, as with Miniforge. The
+`modelconda` channel is built against conda-forge, so don't mix it with defaults. If your conda uses
+defaults, add `--override-channels -c modelconda -c conda-forge`, as
+[your first model](https://modelconda.github.io/tutorials/first-model/) explains.
 
-`conda model install` adds a model to an existing environment. Create the target
-first. It translates format and quantization options into ordinary package
-specifications for conda's solver.
+`conda model install` adds a model to an environment that already exists, so create it first. It
+turns `--format` and `--quant` into ordinary package specifications for conda's solver.
 
-Installation is lazy by default: normal model packages add only pointers, not weight downloads.
-Use `conda model fetch` (or `cm fetch`) to download and verify them explicitly; otherwise the first
-`run`, `chat`, `serve`, or `decide` materializes them.
+Installing a model adds its pointer but doesn't download the weights. Use `conda model fetch` or
+`cm fetch` to download and verify them. Otherwise the first `run`, `chat`, `serve`, or `decide`
+downloads them.
 
-With the conda plugin, `CONDA_MODEL_PREFETCH=1` opts into install-time prefetch. Only the exact value
-`"1"` enables it; unset or any other value means off. Conda offline mode skips prefetch even with
-opt-in. Prefetch failures are nonfatal to installation; explicit `fetch` and inference operations
-remain strict and report failures.
+With the conda plugin, `CONDA_MODEL_PREFETCH=1` turns on fetching at install time. Only the exact
+value `"1"` turns it on. conda's offline mode skips it. A failed prefetch doesn't fail the
+installation, but an explicit `fetch` or a run still reports every failure.
 
 ## Installed-model inventory
 
-`cm list` lists models installed in the prefix containing `cm`; add `--json` for machine-readable
-output. The plugin equivalent is `conda model list --json`, with the usual `-p` or `-n` target
-selection. This JSON inventory is local tooling, not a CEP or a cross-client standard.
+`cm list` lists the models installed in the environment that contains `cm`. Add `--json` for output
+that scripts can read. With the plugin, use `conda model list --json` and select the environment with
+`-n` or `-p`. The JSON inventory is a conda-model format. It isn't a CEP or a standard other clients
+share.
 
 The version-1 document contains `inventory_version: 1` and a `models` array sorted by `model_id`.
 Every model entry has the following fields:
@@ -68,21 +67,20 @@ Every model entry has the following fields:
 }
 ```
 
-`interface` is null when the pointer omits it. `weights_path` is the resolved absolute file or
-directory path, or an empty string for a solve-only pointer. `weights_present` checks that every
-declared file is a regular file of the expected size; inventory neither downloads nor hashes weights.
-`size_bytes` is the sum of declared file sizes, and `engine_args` is the pointer array or an empty
-array. `serve` contains the selected descriptor entry's `protocol` and `endpoint`, or is null when
-that engine and task have no serve path. An incompatible decision serve entry fails the inventory
-with an upgrade or reinstall instruction instead of advertising an unusable endpoint.
+`interface` is null when the pointer doesn't set it. `weights_path` is the absolute path to the
+weight file or directory, or an empty string for a solve-only pointer. `weights_present` checks that
+every declared file exists as a regular file of the expected size. The inventory never downloads or
+hashes weights. `size_bytes` is the total of the declared file sizes, and `engine_args` is the
+pointer's array, or an empty array. `serve` holds the `protocol` and `endpoint` of the selected
+descriptor entry, or is null when the engine can't serve that task. If a decision model's serve
+entry is incompatible, the inventory fails with an instruction to upgrade or reinstall, so it never
+lists an endpoint that wouldn't work.
 
-`gpu_mem_floor` is the maximum integer-GiB `__gpu_mem >=N` floor across the model's own installed
-package record and its engine's record, or null when neither declares one. It reports the declared
-solver floor, not measured free memory or a performance estimate.
+`gpu_mem_floor` is the highest `__gpu_mem >=N` floor, in whole GiB, declared by the model's
+installed package or its engine's package, or null when neither declares one. It's the floor the
+solver checks. It doesn't measure free memory or estimate performance.
 
-Applications such as `doc-summarizer` do not require conda or the model plugin
-inside their environment. The tutorial's tooling host uses the editable plugin
-from this checkout because the project is not released.
+Applications such as `doc-summarizer` don't need conda or the plugin in their environment.
 
 See [architecture](https://modelconda.github.io/explanation/architecture/),
 [your first application](https://modelconda.github.io/examples/tutorials/first-application/), and
