@@ -19,21 +19,17 @@ The engine, model, and application recipes live in
 ## Use it
 
 ```console
-$ conda install -n base -c modelconda -c conda-forge conda-model
-$ conda create -n demo -c conda-forge python=3.13
-$ conda model install -n demo qwen2.5-0.5b -c modelconda -c conda-forge
+$ conda install -n base --override-channels -c modelconda -c conda-forge conda-model
+$ conda create -n demo --override-channels -c modelconda -c conda-forge python=3.13
+$ conda model install -n demo qwen2.5-0.5b --override-channels -c modelconda -c conda-forge
 $ conda model run -n demo qwen2.5-0.5b "In one sentence, what is conda?"
 ```
 
-Under pixi, add a model and run `cm`:
-
-```console
-$ pixi add qwen2.5-0.5b
-$ pixi run cm run qwen2.5-0.5b "In one sentence, what is conda?"
-```
-
-The packages come from the `modelconda` channel on anaconda.org, which is built against
-conda-forge. A pixi workspace needs both channels: `channels = ["modelconda", "conda-forge"]`.
+The plugin needs conda 25.5 or newer. The packages come from the `modelconda` channel on
+anaconda.org, which is built against conda-forge, and `--override-channels` keeps other channels
+such as defaults out of the environment. The
+[first-model tutorial](https://modelconda.github.io/tutorials/first-model/) walks through these
+steps. To run models without conda, see [Using pixi](docs/pixi.md).
 
 ## Develop
 

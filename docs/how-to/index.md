@@ -1,6 +1,6 @@
 # How-to guides
 
-Use Pixi without the plugin, or build these docs.
+Run models with pixi instead of conda, or build these docs.
 
 ```{toctree}
 :maxdepth: 1

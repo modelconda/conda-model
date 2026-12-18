@@ -7,13 +7,13 @@ packaged applications.
 | Task | Host-plugin command | Plugin-free equivalent in the target environment |
 |---|---|---|
 | Discover available models | `conda model search -c modelconda` | Inspect channel packages with the package manager |
-| Select and install a GGUF model | `conda model install -p ./demos/.env/model qwen2.5-0.5b --format gguf --quant q4_k_m -c modelconda -c conda-forge` | Install the corresponding package build and format mutex |
-| List installed models | `conda model list -p ./demos/.env/model` | `cm list` |
-| Emit the JSON inventory | `conda model list -p ./demos/.env/model --json` | `cm list --json` |
-| Inspect a pointer | `conda model info -p ./demos/.env/model qwen2.5-0.5b` | Read the installed `conda-model.json` |
-| Fetch and verify weights | `conda model fetch -p ./demos/.env/model qwen2.5-0.5b` | `cm fetch qwen2.5-0.5b` |
-| Run one prompt | `conda model run -p ./demos/.env/model qwen2.5-0.5b "Hello"` | `cm run qwen2.5-0.5b "Hello"` |
-| Ask a decision model | `conda model decide -p ./demos/.env/model laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` | `cm decide laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` |
+| Select and install a GGUF model | `conda model install -n qwen qwen2.5-0.5b --format gguf --quant q4_k_m -c modelconda -c conda-forge` | Install the corresponding package build and format mutex |
+| List installed models | `conda model list -n qwen` | `cm list` |
+| Emit the JSON inventory | `conda model list -n qwen --json` | `cm list --json` |
+| Inspect a pointer | `conda model info -n qwen qwen2.5-0.5b` | Read the installed `conda-model.json` |
+| Fetch and verify weights | `conda model fetch -n qwen qwen2.5-0.5b` | `cm fetch qwen2.5-0.5b` |
+| Run one prompt | `conda model run -n qwen qwen2.5-0.5b "Hello"` | `cm run qwen2.5-0.5b "Hello"` |
+| Ask a decision model | `conda model decide -n laya laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` | `cm decide laya-en-421m "I was charged twice" --choice department=billing,technical,shipping` |
 
 Installation must use the project's own channel and exactly one approved runtime
 ecosystem. The shortened install command in this table is a syntax reference,
