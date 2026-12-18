@@ -275,18 +275,20 @@ anything other than a decision model needs no extension metadata. The compatibil
 serving a decision model run when the serve capability is resolved, before any weights are fetched
 or anything is launched, and an incompatible entry is an error, never an advertised capability.
 
-The old validator accepts the new fields but ignores what they mean. Old clients can therefore
-quietly use hardcoded handlers instead of the modes a newer descriptor declares, and they don't
-enforce the new decision serve checks. Their behavior isn't a safety guarantee for new or renamed
-engines.
+The old validator accepts the new fields but ignores what they mean. Old clients can therefore use
+hardcoded handlers instead of the modes a newer descriptor declares, without telling the user, and
+they don't enforce the new decision serve checks. Their behavior isn't a safety guarantee for new or
+renamed engines.
+
 In particular, an old host core can attempt decision `run` on the forge llama.cpp engine even
-though its descriptor omits that capability. This omission is not a solve-time guarantee: manually
-installing a main-only decision pointer beside the forge engine remains unsupported. Upgrade the core and plugin in conda's environment together with the target engine before relying
-on those checks. When the new core rejects an unknown mode or schema version, it suggests
-reinstalling and upgrading `conda-model-core` in the environment the command runs from. An older
-core may instead ignore a field it doesn't know, so a new capability that has to be enforced needs
-explicit coordination between versions. These results
-alone do not justify widening the `conda-model-core` pins or deciding a descriptor version bump.
+though its descriptor omits that capability. The solver does not catch that gap, so manually
+installing a main-only decision pointer beside the forge engine remains unsupported. Upgrade the
+core and plugin in conda's environment together with the target engine before relying on those
+checks. When the new core rejects an unknown mode or schema version, it suggests reinstalling and
+upgrading `conda-model-core` in the environment the command runs from. An older core may instead
+ignore a field it doesn't know, so a new capability that has to be enforced needs explicit
+coordination between versions. These results alone do not justify widening the `conda-model-core`
+pins or deciding a descriptor version bump.
 
 Descriptor v1 remains provisional for the portable serve contract. Revisit a versioned capability or
 compatibility path if third-party clients must serve decisions from older descriptors.
@@ -423,7 +425,7 @@ These task, engine, and command combinations are supported:
 
 ¹ `run` on a decision model takes the same arguments as `decide`.
 ² `run` writes one PNG (`-o out.png`, default `./<model>-<UTC time>-<seed>.png`) and prints its
-path; `-- --seed N --steps N --width W --height H --guidance G` override the pointer's
+path. `-- --seed N --steps N --width W --height H --guidance G` override the pointer's
 `generation` defaults.
 
 Embedding and ONNX packages can be installed but not run yet. A task and engine pair that isn't
