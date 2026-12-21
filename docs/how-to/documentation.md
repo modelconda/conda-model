@@ -14,9 +14,8 @@ The site does not load diagrams from a CDN or send diagram content to a renderer
 External AI links, advertising widgets, and webfont requests are disabled.
 
 Documentation follows [Diataxis](https://diataxis.fr/): tutorials teach a complete
-workflow, how-to guides solve tasks, reference describes current behavior, and
-explanation gives context. Keep leadership presentation plans and contribution
-inventories separate from these project docs.
+workflow, how-to guides solve a task, reference describes current behavior, and
+explanation gives context.
 
 ## Record terminal demos
 
